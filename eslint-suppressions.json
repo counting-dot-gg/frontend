@@ -149,11 +149,6 @@
       "count": 6
     }
   },
-  "app/post-finder/PostFinderClient.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    }
-  },
   "app/post-finder/page.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
