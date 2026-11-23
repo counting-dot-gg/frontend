@@ -10,6 +10,8 @@ import type { LastCountInfo } from './ThreadView'
 import { useThreadStats } from '@/lib/threadStatsStore'
 import { PrefsContext } from './PrefsContext'
 import { standardizeCountFormat } from '@/lib/postHelpers'
+import MySpeed from './MySpeed'
+import YouTab from './YouTab'
 
 import { API } from '@/lib/apiBase'
 
@@ -63,7 +65,7 @@ const EMPTY_SPEED_DATA: SpeedData = {
 const ACCOLADE_KEYS = ['gets', 'assists', 'palindromes', 'repdigits'] as const
 type AccoladeKey = typeof ACCOLADE_KEYS[number]
 const ACCOLADE_LABELS: Record<AccoladeKey, string> = { gets: 'Gets', assists: 'Assists', palindromes: 'Palindromes', repdigits: 'Repdigits' }
-type SubTab = 'leaderboard' | 'accolades' | 'daily' | 'speed' | 'splits'
+type SubTab = 'you' | 'leaderboard' | 'accolades' | 'daily' | 'speed' | 'splits'
 type ViewMode = 'all' | 'real_only' | 'fake_only'
 
 function LastCount({ info, validationType }: { info?: LastCountInfo | null; validationType?: string }) {
@@ -212,15 +214,36 @@ function ViewModeSelect({ value, onChange }: { value: ViewMode; onChange: (v: Vi
   )
 }
 
+function SoloSelect({ solo, onChange }: { solo: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div style={{ display: 'flex', gap: 4, marginBottom: 12 }}>
+      {[true, false].map(v => (
+        <button
+          key={String(v)}
+          onClick={() => onChange(v)}
+          style={{
+            padding: '3px 10px', borderRadius: 10, fontSize: 11, cursor: 'pointer',
+            border: `1px solid ${solo === v ? 'var(--thread-accent)' : 'var(--thread-line)'}`,
+            background: solo === v ? 'var(--thread-accent-soft)' : 'transparent',
+            color: solo === v ? 'var(--thread-accent)' : 'var(--thread-muted)',
+          }}
+        >{v ? 'Solo' : 'Any'}</button>
+      ))}
+    </div>
+  )
+}
+
 interface StatsTabProps {
   threadName: string
+  threadUUID?: string
+  doubleThread?: boolean
   socket: Socket | null
   userRoles?: string[]
   viewerUUID?: string
   validationType?: string
 }
 
-export default function StatsTab({ threadName, socket, userRoles = [], viewerUUID, validationType }: StatsTabProps) {
+export default function StatsTab({ threadName, threadUUID, doubleThread = false, socket, userRoles = [], viewerUUID, validationType }: StatsTabProps) {
   const { lastCount, dailyHOC: liveDailyHOC } = useThreadStats()
   const dailyHOC = liveDailyHOC as unknown as DailyEntry[]
   const [stats, setStats] = useState<Stats | null>(null)
@@ -228,7 +251,9 @@ export default function StatsTab({ threadName, socket, userRoles = [], viewerUUI
   const [loading, setLoading] = useState(false)
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
-  const [subTab, setSubTab] = useState<SubTab>('daily')
+  const canYou = !!viewerUUID && !!threadUUID
+  const [subTab, setSubTab] = useState<SubTab>(canYou ? 'you' : 'daily')
+  const [solo, setSolo] = useState(doubleThread)
   const [accoladeKey, setAccoladeKey] = useState<AccoladeKey>('gets')
 
   const [speedData, setSpeedData] = useState<SpeedData>(EMPTY_SPEED_DATA)
@@ -290,7 +315,7 @@ export default function StatsTab({ threadName, socket, userRoles = [], viewerUUI
     const seq = isSpeed ? ++speedSeq.current : ++splitSeq.current
     if (isSpeed) setSpeedLoading(true); else setSplitLoading(true)
     try {
-      const body: any = { thread: threadName, type, offset, limit, selectedUserUUIDs: selectedUUIDs }
+      const body: any = { thread: threadName, type, offset, limit, selectedUserUUIDs: selectedUUIDs, solo }
       if (startDate) body.startDateStr = startDate
       if (endDate) body.endDateStr = endDate
       const res = await fetch(`${API}/api/thread/stats/threadStatsDetails`, {
@@ -321,7 +346,7 @@ export default function StatsTab({ threadName, socket, userRoles = [], viewerUUI
     } finally {
       if (isSpeed) setSpeedLoading(false); else setSplitLoading(false)
     }
-  }, [threadName, startDate, endDate, counters])
+  }, [threadName, startDate, endDate, counters, solo])
 
   useEffect(() => {
     if (subTab === 'speed' && hasSpeedStats && !speedLoaded && !speedLoading) {
@@ -331,6 +356,12 @@ export default function StatsTab({ threadName, socket, userRoles = [], viewerUUI
       fetchSpeedDetails('splitSpeed', 0, 50, splitSelectedUUIDs)
     }
   }, [subTab, hasSpeedStats, hasSplitStats, speedLoaded, splitLoaded])
+
+  const handleSoloChange = (v: boolean) => {
+    setSolo(v)
+    setSpeedData(EMPTY_SPEED_DATA); setSpeedLoaded(false)
+    setSplitData(EMPTY_SPEED_DATA); setSplitLoaded(false)
+  }
 
   const handleSpeedUserChange = (uuids: string[]) => {
     setSpeedSelectedUUIDs(uuids)
@@ -389,6 +420,7 @@ export default function StatsTab({ threadName, socket, userRoles = [], viewerUUI
   const splitHall = splitViewMode === 'all' ? splitData.hallOfSpeed : splitViewMode === 'fake_only' ? splitData.hallOfSpeedFakeOnly : splitData.hallOfSpeedRealOnly
 
   const tabs: { key: SubTab; label: string }[] = [
+    ...(canYou ? [{ key: 'you' as SubTab, label: 'You' }] : []),
     { key: 'daily', label: 'Daily' },
     { key: 'leaderboard', label: 'Leaderboard' },
     ...(availableAccolades.length > 0 ? [{ key: 'accolades' as SubTab, label: 'Accolades' }] : []),
@@ -431,6 +463,14 @@ export default function StatsTab({ threadName, socket, userRoles = [], viewerUUI
           </button>
         ))}
       </div>
+
+      {subTab === 'you' && canYou && <YouTab counter={viewerUUID!} thread={threadUUID!} />}
+
+      {(subTab === 'speed' || subTab === 'splits') && doubleThread && <SoloSelect solo={solo} onChange={handleSoloChange} />}
+
+      {(subTab === 'speed' || subTab === 'splits') && viewerUUID && !startDate && !endDate && (
+        <MySpeed thread={threadName} counter={viewerUUID} type={subTab === 'speed' ? 'speed' : 'splitSpeed'} solo={solo} />
+      )}
 
       {subTab === 'leaderboard' && (
         loading ? <Spinner /> : stats?.leaderboard

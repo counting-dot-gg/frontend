@@ -13,6 +13,7 @@ import { easternHourFraction, skyAt } from '@/lib/daylight'
 import SkyBodies from '@/components/home/SkyBodies'
 import Campground, { type Camper, countsToScale, treeGrowth, MAX_CAMPERS } from '@/components/home/Campground'
 import SkyWisdom from '@/components/home/SkyWisdom'
+import SiteCharts from '@/components/home/SiteCharts'
 
 const PHASE_POLL_MS = 60_000
 
@@ -758,6 +759,31 @@ function StatArrow({ dir, onClick }: { dir: 'prev' | 'next'; onClick: () => void
   )
 }
 
+function ExpandArrow({ open, onToggle, label }: { open: boolean; onToggle: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-label={`${open ? 'Hide' : 'Show'} ${label}`}
+      style={{
+        width: 26, height: 26, flexShrink: 0,
+        display: 'grid', placeItems: 'center',
+        borderRadius: 5,
+        border: `2px solid ${CARD_INK}`,
+        background: open ? '#F9A03F' : 'transparent',
+        color: CARD_INK,
+        cursor: 'pointer', padding: 0, lineHeight: 1,
+        fontSize: 14, fontWeight: 900,
+        transform: open ? 'rotate(180deg)' : 'none',
+        transition: 'background 0.15s, transform 0.15s',
+      }}
+    >
+      ▾
+    </button>
+  )
+}
+
 function StatDisplay({ stats, statIdx, onPrev, onNext, children }: {
   stats: StatEntry[]
   statIdx: number
@@ -833,29 +859,9 @@ function StatDisplay({ stats, statIdx, onPrev, onNext, children }: {
           {entry.label}
         </div>
         {entry.detail && (
-          <button
-            type="button"
-            onClick={() => setExpanded(v => !v)}
-            aria-expanded={expanded}
-            aria-label={expanded ? 'Hide hourly breakdown' : 'Show hourly breakdown'}
-            style={{
-              position: 'absolute', right: 0, top: '50%',
-              width: 26, height: 26,
-              display: 'grid', placeItems: 'center',
-              borderRadius: 5,
-              border: `2px solid ${CARD_INK}`,
-              background: expanded ? '#F9A03F' : 'transparent',
-              color: CARD_INK,
-              cursor: 'pointer', padding: 0, lineHeight: 1,
-              fontSize: 14, fontWeight: 900,
-              transform: expanded
-                ? 'translateY(-50%) rotate(180deg)'
-                : 'translateY(-50%)',
-              transition: 'background 0.15s, transform 0.15s',
-            }}
-          >
-            ▾
-          </button>
+          <span style={{ position: 'absolute', right: 0, top: '50%', transform: 'translateY(-50%)', display: 'flex' }}>
+            <ExpandArrow open={expanded} onToggle={() => setExpanded(v => !v)} label="hourly breakdown" />
+          </span>
         )}
       </div>
 
@@ -1134,6 +1140,7 @@ function DailyLeaderboard({ entries, threadEntries, latestCounts, deltas, stacke
 
 
   const [period, setPeriod] = useState<StatPeriod>('today')
+  const [charts, setCharts] = useState(false)
   const [periodBase, setPeriodBase] = useState<{
     counts: Record<string, number>
     counters: Record<string, LeaderboardEntry['counter']>
@@ -1278,7 +1285,7 @@ function DailyLeaderboard({ entries, threadEntries, latestCounts, deltas, stacke
 
   const periodTotal = shownEntries.reduce((sum, e) => sum + e.counts, 0)
 
-  if (counterRows.length === 0 && threadRows.length === 0) return null
+  const hasRows = counterRows.length > 0 || threadRows.length > 0
 
 
 
@@ -1318,15 +1325,19 @@ function DailyLeaderboard({ entries, threadEntries, latestCounts, deltas, stacke
         </div>
 
         <div style={{
+          display: 'flex', alignItems: 'center', gap: 10,
           fontSize: 12.5, fontWeight: 800, letterSpacing: '0.06em',
           textTransform: 'uppercase', color: CARD_INK,
           fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
         }}>
           {periodTotal.toLocaleString()} counts
+          <ExpandArrow open={charts} onToggle={() => setCharts(v => !v)} label="graphs" />
         </div>
       </div>
 
-      {!stacked ? (
+      {charts && <SiteCharts period={period} />}
+
+      {!hasRows ? null : !stacked ? (
         <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
           <BoardColumn caption="Counters" rows={counterRows} basis="50%" />
           <BoardColumn caption="Threads" rows={threadRows} basis="50%" />
@@ -1835,16 +1846,14 @@ export default function HomeClient({
           }}>
             <div style={{ pointerEvents: 'auto' }}>
               <StatDisplay stats={stats} statIdx={statIdx} onPrev={prevStat} onNext={nextStat}>
-                {(leaderboard.length > 0 || threadBoard.length > 0) && (
-                  <DailyLeaderboard
-                    entries={leaderboard}
-                    threadEntries={threadBoard}
-                    latestCounts={latestCounts}
-                    deltas={deltas}
-                    stacked={narrow}
-                    threadMeta={threadMeta}
-                  />
-                )}
+                <DailyLeaderboard
+                  entries={leaderboard}
+                  threadEntries={threadBoard}
+                  latestCounts={latestCounts}
+                  deltas={deltas}
+                  stacked={narrow}
+                  threadMeta={threadMeta}
+                />
               </StatDisplay>
             </div>
 

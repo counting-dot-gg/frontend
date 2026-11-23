@@ -26,6 +26,8 @@ import { formatOdds, formatRoll, rarityColor, logPosition, rollTrackDecade } fro
 import { escapeHtml, getEmote } from '@/lib/emotes'
 import { safeColor } from '@/lib/safeColor'
 import { getNativeEmoji } from '@/lib/nativeEmoji'
+import { attachReactionTooltips } from './reactionTooltip'
+import { attachLiveQueries, liveQueryPlaceholder, liveQueryRef, startsOpen } from './liveQuery'
 import { renderMarkdown } from '@/lib/markdown'
 import { avatarUrl as counterAvatarUrl, buildCounterMap } from '@/lib/counterUtils'
 import { useEdgeLoader } from '@/lib/useEdgeLoader'
@@ -464,8 +466,9 @@ function buildReactionChipsHTML(post: PostRow): string {
       : escapeHtml(getNativeEmoji(id) ?? id)
     return (
       `<button data-action="toggle-reaction" data-uuid="${post.uuid}" data-reaction="${escapeHtml(id)}" ` +
-      `title="${escapeHtml(id)}" ` +
+      `aria-label="${escapeHtml(id)} ${users.length}" ` +
       `style="display:inline-flex;align-items:center;gap:3px;padding:0 5px;height:19px;border-radius:9px;cursor:pointer;` +
+      `-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;` +
       `font-size:11px;line-height:1;flex-shrink:0;` +
       `border:1px solid ${mine ? 'var(--thread-accent)' : 'var(--thread-line)'};` +
       `background:${mine ? 'var(--thread-accent-soft)' : 'var(--thread-surface)'};` +
@@ -532,6 +535,10 @@ export function buildRowHTML(post: PostRow, prefs: RenderPrefs, forceExpanded = 
   const commentHTML = post.comment
     ? `<span class="md" style="font-size:14px;color:var(--thread-ink);margin-left:4px;">${renderMarkdown(post.comment, POST_EMOTE_SIZE)}</span>`
     : ''
+  const liveQuery = liveQueryRef(post)
+  const liveQueryHTML = liveQuery
+    ? liveQueryPlaceholder(liveQuery, post.uuid, post.threadName ?? _currentThreadName, startsOpen(prefs.pref_query_boards, liveQuery, _currentUserUUID))
+    : ''
   const rawDisplayText = post.countContent ?? (!post.comment ? post.rawText : null)
   const displayText = rawDisplayText
     ? escapeHtml(post.countContent != null
@@ -547,6 +554,7 @@ export function buildRowHTML(post: PostRow, prefs: RenderPrefs, forceExpanded = 
     countSpan +
     buildRollChipHTML(post) +
     commentHTML +
+    liveQueryHTML +
     `<a class="post-name" data-u="${escapeHtml(post.authorUUID)}" href="/counter/${encodeURIComponent(post.authorUsername)}" style="font-size:14px;color:${escapeHtml(color)};text-decoration:none;flex-shrink:0;" ` +
     `onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">${nameDisplay}</a>` +
     reactionChips +
@@ -806,6 +814,8 @@ function SidebarPanel({
             : <StatsTab
                 validationType={threadValidationType}
                 threadName={threadName}
+                threadUUID={threadUUID}
+                doubleThread={!!thread?.allowDoublePosts}
                 socket={socket}
                 userRoles={userRoles}
                 viewerUUID={userUUID}
@@ -1411,7 +1421,16 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
       }
     }
     ol.addEventListener('click', handleClick)
-    return () => ol.removeEventListener('click', handleClick)
+    const detachTooltips = attachReactionTooltips(ol, {
+      post: uuid => postCacheRef.current.get(uuid),
+      rows: () => postCacheRef.current.values(),
+    })
+    const detachLiveQueries = attachLiveQueries(ol)
+    return () => {
+      ol.removeEventListener('click', handleClick)
+      detachTooltips()
+      detachLiveQueries()
+    }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const isTugOfWarStalled = useCallback(() => {

@@ -10,6 +10,7 @@ export interface RenderPrefs {
   pref_reply_time_interval: number
   pref_post_font_size: number
   pref_timestamp_display: string
+  pref_query_boards: string
 }
 
 export function toRenderPrefs(p: ResolvedPrefs): RenderPrefs {
@@ -23,6 +24,7 @@ export function toRenderPrefs(p: ResolvedPrefs): RenderPrefs {
     pref_reply_time_interval: p.pref_reply_time_interval,
     pref_post_font_size: p.pref_post_font_size,
     pref_timestamp_display: p.pref_timestamp_display,
+    pref_query_boards: p.pref_query_boards,
   }
 }
 

@@ -51,3 +51,4 @@ export function medal(rank: number): { bg: string; color: string } | null {
 export function displayName(c: Pick<CounterInfo, 'name' | 'emoji'>): string {
   return c.emoji ? `${c.emoji} ${c.name} ${c.emoji}` : c.name
 }
+

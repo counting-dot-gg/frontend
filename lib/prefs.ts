@@ -61,6 +61,7 @@ export interface UserPrefs {
   threadPreferences?: ThreadPrefs[]
   pref_chat_default?: string
   pref_milestones?: boolean
+  pref_query_boards?: string
 }
 
 export interface ResolvedPrefs {
@@ -92,6 +93,7 @@ export interface ResolvedPrefs {
   pref_show_latency: boolean
   pref_post_font_size: number
   pref_chat_default: string
+  pref_query_boards: string
   pref_milestones: boolean
 }
 
@@ -119,6 +121,7 @@ export const DEFAULT_PREFS: ResolvedPrefs = {
   pref_stricken_count_opacity: 1,
   pref_timestamp_display: 'Milliseconds',
   pref_chat_default: 'Hidden',
+  pref_query_boards: 'Auto',
   pref_milestones: true,
   pref_pace_mode: 'Split',
   pref_pace_counts: 100,
@@ -164,6 +167,7 @@ export function resolvePrefs(user: UserPrefs | null | undefined, threadUUID: str
     pref_stricken_count_opacity:    r('pref_stricken_count_opacity'),
     pref_timestamp_display:         r('pref_timestamp_display'),
     pref_chat_default:              r('pref_chat_default'),
+    pref_query_boards:              r('pref_query_boards'),
     pref_milestones:                r('pref_milestones'),
     pref_pace_mode:                 r('pref_pace_mode'),
     pref_pace_counts:               r('pref_pace_counts'),

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { RANK_COLORS, RANK_LABELS, getChallengeTitle } from '@/lib/rankUtils'
 import type { RankName, CounterRankProfileResponse } from '@/lib/rankUtils'
+import GgHistory from '@/components/rank/GgHistory'
 import { RankIconBadge } from '@/components/rank/RankIconBadge'
 import { avatarUrl } from '@/lib/counterUtils'
 
@@ -598,6 +599,9 @@ export default function RankClient({ username, isAdmin, threads }: Props) {
                     </div>
                   </div>
 
+                  <div style={{ ...card, padding: 16 }}>
+                    <GgHistory username={username} seasonId={selectedSeasonId} />
+                  </div>
                   <div style={{ fontSize: '0.8rem', color: 'rgb(var(--ink-rgb) / 0.6)', fontWeight: 600 }}>By thread</div>
                   {threadRows.length === 0 ? (
                     <div style={{ color: 'rgb(var(--ink-rgb) / 0.5)', fontSize: '0.85rem' }}>No per-thread rank progress yet: start counting to get assigned challenges.</div>
