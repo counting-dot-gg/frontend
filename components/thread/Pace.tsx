@@ -17,6 +17,7 @@ const MUTED = 'var(--thread-muted, var(--muted-foreground))'
 const INK = 'var(--thread-ink, var(--foreground))'
 const PAD = { l: 40, r: 56, t: 10, b: 20 }
 const BEST_CAP = 4
+const QUIET_DAY = 10
 const HOUR_TICKS = [[0, '12a'], [6, '6a'], [12, '12p'], [18, '6p']] as const
 const fmt = (n: number) => n.toLocaleString()
 const compact = (n: number) => Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
@@ -183,7 +184,7 @@ function TipRow({ mark, value }: { mark: React.ReactNode; value: number }) {
 export function PaceChart({ d, color, bg }: { d: PaceData | null; color: string; bg?: Rgb }) {
   const [ref, W] = useWidth<HTMLDivElement>()
   const H = W < 500 ? 170 : 200
-  if (d && !d.usual.length && !d.today.length) return null
+  if (d && !d.today.length && (d.usual[d.usual.length - 1] ?? 0) < QUIET_DAY) return null
   return (
     <div ref={ref} style={{ width: '100%', height: H }}>
       {d && W > 0 && <Lines d={d} color={color} bg={bg} W={W} H={H} />}

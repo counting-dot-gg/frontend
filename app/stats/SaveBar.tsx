@@ -4,14 +4,29 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CheckToggle, Segmented, dropdown, fieldBox, useOutsideClose } from '@/components/filters/fields'
 import { avatarUrl, displayName } from '@/lib/counterUtils'
+import { sameSearch } from './request'
 import {
-  BOT_ROWS, DEFAULT_BOT, botCommand, createPreset, deletePreset, hidePreset, listPresets, updatePreset,
+  BOT_ROWS, DEFAULT_BOT, botCommand, createPreset, deletePreset, hidePreset, starPreset, updatePreset,
   type BotRows, type BotSettings, type SavedPreset, type Viewer,
 } from './presets'
 
 const CONFIRM_MS = 3000
 const COPIED_MS = 1200
-const SAVED_ROW_LIMIT = 12
+
+function StarIcon({ on }: { on: boolean }) {
+  return (
+    <svg aria-hidden width={16} height={16} viewBox="0 0 24 24" style={{ flex: 'none' }}>
+      <path
+        d="M12 2.8l2.85 5.78 6.38.93-4.62 4.5 1.09 6.35L12 17.36l-5.7 3 1.09-6.35-4.62-4.5 6.38-.93z"
+        fill={on ? 'var(--star)' : 'none'}
+        stroke={on ? 'var(--gold)' : 'var(--muted-foreground)'}
+        strokeOpacity={on ? 1 : 0.6}
+        strokeWidth={on ? 1.5 : 1.25}
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
 
 const buttonStyle = (primary = false): React.CSSProperties => ({
   ...fieldBox, height: 34, padding: '0 12px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6,
@@ -44,17 +59,20 @@ function CommandChip({ preset }: { preset: SavedPreset }) {
   )
 }
 
-function Owner({ preset }: { preset: SavedPreset }) {
+export function Owner({ preset }: { preset: SavedPreset }) {
   const o = preset.owner
   if (!o) return null
   const avatar = avatarUrl(o, 32)
   return (
-    <a href={`/counter/${encodeURIComponent(o.username)}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', fontSize: 13, fontWeight: 600, color: o.color || 'var(--foreground)' }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: 'var(--muted-foreground)' }}>
+      by
+    <a href={`/counter/${encodeURIComponent(o.username)}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', color: o.color || 'var(--foreground)' }}>
       {avatar
         ? <img src={avatar} alt="" width={20} height={20} style={{ borderRadius: '50%' }} />
         : <span style={{ width: 20, height: 20, borderRadius: '50%', background: o.color }} />}
       {displayName(o)}
     </a>
+    </span>
   )
 }
 
@@ -124,8 +142,9 @@ export default function SaveBar({ search, preset, viewer, suggestedTitle, hasThr
   }, [confirming])
 
   const canSave = !!viewer && !viewer.restricted
-  const canEdit = !!viewer && !!preset && (viewer.staff || (canSave && viewer.uuid === preset.ownerUuid))
-  const changed = !!preset && search !== preset.search
+  const canEdit = canSave && !!preset && viewer?.uuid === preset.ownerUuid
+  const canDelete = canEdit || (!!viewer?.staff && !!preset)
+  const changed = !!preset && !sameSearch(search, preset.search)
 
   const save = async (title: string, bot: BotSettings) => {
     setBusy(true)
@@ -150,9 +169,18 @@ export default function SaveBar({ search, preset, viewer, suggestedTitle, hasThr
     if (!confirming) { setConfirming(true); return }
     try {
       await deletePreset(preset.id)
-      router.push('/query')
+      router.push('/stats')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Delete failed')
+    }
+  }
+
+  const toggleStar = async () => {
+    if (!preset) return
+    try {
+      onSaved(await starPreset(preset.id, !preset.starred))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Star failed')
     }
   }
 
@@ -169,7 +197,6 @@ export default function SaveBar({ search, preset, viewer, suggestedTitle, hasThr
 
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0 }}>
-      {preset && <Owner preset={preset} />}
       {preset && <CommandChip preset={preset} />}
       {preset?.hidden && (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, color: 'var(--danger)' }}>
@@ -178,14 +205,20 @@ export default function SaveBar({ search, preset, viewer, suggestedTitle, hasThr
       )}
       {viewer && (canSave || viewer.staff) && (
         <div ref={ref} style={{ position: 'relative', display: 'flex', gap: 6 }}>
+          {canSave && preset && (
+            <button onClick={toggleStar} aria-pressed={preset.starred} aria-label={preset.starred ? 'Unstar' : 'Star'} style={{ ...buttonStyle(), gap: 5 }}>
+              <StarIcon on={preset.starred} />
+              {preset.stars.toLocaleString()}
+            </button>
+          )}
           {canEdit && (
             <button onClick={() => setMode(mode === 'update' ? 'closed' : 'update')} style={buttonStyle(changed)}>
-              Save
+              {changed ? 'Save changes' : 'Edit'}
             </button>
           )}
           {canSave && (!preset || changed || !canEdit) && (
             <button onClick={() => setMode(mode === 'new' ? 'closed' : 'new')} style={buttonStyle(!preset)}>
-              {preset ? 'Save copy' : 'Save'}
+              {preset ? 'Save as new' : 'Save'}
             </button>
           )}
           {viewer.staff && preset && (
@@ -196,7 +229,7 @@ export default function SaveBar({ search, preset, viewer, suggestedTitle, hasThr
               {preset.hidden ? 'Unhide' : 'Hide'}
             </button>
           )}
-          {canEdit && (
+          {canDelete && (
             <button onClick={remove} style={{ ...buttonStyle(), color: confirming ? 'var(--danger)' : 'var(--muted-foreground)', borderColor: confirming ? 'var(--danger)' : fieldBox.borderColor }}>
               {confirming ? 'Really delete' : 'Delete'}
             </button>
@@ -218,49 +251,3 @@ export default function SaveBar({ search, preset, viewer, suggestedTitle, hasThr
   )
 }
 
-function SavedLink({ p, active }: { p: SavedPreset; active: boolean }) {
-  return (
-    <a
-      href={p.path}
-      style={{
-        display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, padding: '8px 10px', borderRadius: 8,
-        textDecoration: 'none', fontSize: 14, fontWeight: active ? 800 : 600,
-        background: active ? 'color-mix(in oklch, var(--primary) 14%, transparent)' : 'transparent',
-        color: active ? 'var(--primary)' : 'var(--foreground)',
-      }}
-    >
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</span>
-      <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted-foreground)', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{p.uses.toLocaleString()}</span>
-    </a>
-  )
-}
-
-export function SavedList({ viewer, current }: { viewer: Viewer | null; current: number | null }) {
-  const [lists, setLists] = useState<{ mine: SavedPreset[]; popular: SavedPreset[] } | null>(null)
-  useEffect(() => {
-    let live = true
-    Promise.all([
-      viewer ? listPresets({ owner: viewer.uuid, sort: 'new', limit: SAVED_ROW_LIMIT }) : Promise.resolve([]),
-      listPresets({ sort: 'popular', limit: SAVED_ROW_LIMIT }),
-    ]).then(([mine, popular]) => {
-      if (live) setLists({ mine, popular: popular.filter(p => !mine.some(m => m.id === p.id)) })
-    })
-    return () => { live = false }
-  }, [viewer])
-  if (!lists) return null
-  const group = (title: string, items: SavedPreset[]) => items.length > 0 && (
-    <section style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <h3 style={{ margin: '0 0 4px', fontSize: 11, fontWeight: 800, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--muted-foreground)' }}>{title}</h3>
-      {items.map(p => <SavedLink key={p.id} p={p} active={p.id === current} />)}
-    </section>
-  )
-  if (lists.mine.length === 0 && lists.popular.length === 0) {
-    return <p style={{ margin: 0, fontSize: 14, color: 'var(--muted-foreground)' }}>Nothing saved yet</p>
-  }
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {group('Yours', lists.mine)}
-      {group('Popular', lists.popular)}
-    </div>
-  )
-}

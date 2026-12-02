@@ -204,6 +204,7 @@ export default function Game({ isLoggedIn, ...props }: { isLoggedIn: boolean } &
     const socket = getSocket()
     const payload = {
       score: gameState === GameState.Won ? guesses.length : 0,
+      day: seed || challenge ? undefined : daysDiff,
       props: {
         maxGuesses: props.maxGuesses,
         difficulty: props.difficulty,

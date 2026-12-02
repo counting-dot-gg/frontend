@@ -132,7 +132,8 @@ function Hours({ hours, color }: { hours: number[]; color: string }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 72, borderBottom: '1px solid var(--thread-line)' }}>
         {hours.map((n, h) => (
-          <div key={h} title={`${h}:00 · ${fmt(n)}`} style={{ flex: 1, height: `${(n / top) * 100}%`, minHeight: n ? 1 : 0, background: color, borderRadius: '2px 2px 0 0', boxShadow: fillOutline(color, bg) }} />
+          <div key={h} title={`${h}:00
+${fmt(n)}`} style={{ flex: 1, height: `${(n / top) * 100}%`, minHeight: n ? 1 : 0, background: color, borderRadius: '2px 2px 0 0', boxShadow: fillOutline(color, bg) }} />
         ))}
       </div>
       <div style={{ position: 'relative', height: 12, fontSize: 10, fontWeight: 700, color: 'var(--thread-muted)' }}>

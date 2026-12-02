@@ -1,38 +1,16 @@
 import type { Metadata } from 'next'
-import { Suspense } from 'react'
-import StatsClient from './StatsClient'
-
-const API = process.env.API_HOST || process.env.NEXT_PUBLIC_API_HOST || 'http://localhost:3001'
+import QueryClient from './QueryClient'
+import { getThreads, getViewer, toSearch } from './serverData'
 
 export const metadata: Metadata = {
   title: 'Stats | counting.gg',
-  description: 'Counting leaderboards, graphs and per-thread statistics.',
 }
 
-interface ThreadItem {
-  uuid: string
-  name: string
-  title: string
-  allowDoublePosts: boolean
-  resetOnMistakes: boolean
-}
-
-async function getThreads(): Promise<ThreadItem[]> {
-  try {
-    const res = await fetch(`${API}/api/thread/all`, { next: { revalidate: 120 } })
-    if (!res.ok) return []
-    const data = await res.json()
-    return Array.isArray(data) ? data : (data.threads ?? [])
-  } catch {
-    return []
-  }
-}
-
-export default async function StatsPage() {
-  const threads = await getThreads()
-  return (
-    <Suspense>
-      <StatsClient initialThreads={threads} />
-    </Suspense>
-  )
+export default async function StatsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const [threads, viewer, params] = await Promise.all([getThreads(), getViewer(), searchParams])
+  return <QueryClient threads={threads} viewer={viewer} initialSearch={toSearch(params)} preset={null} />
 }

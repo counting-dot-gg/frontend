@@ -1,5 +1,6 @@
 'use client'
 
+import Segmented from '@/components/stats/Segmented'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { API } from '@/lib/apiBase'
@@ -22,22 +23,36 @@ interface ThreadSpeed {
 
 type Kind = 'speed' | 'splitSpeed'
 
-const KINDS: [Kind, string][] = [['speed', 'Gets'], ['splitSpeed', 'Splits']]
-const MODES: [boolean, string][] = [[false, 'Non-double'], [true, 'Double']]
+const KINDS: { value: Kind; label: string }[] = [{ value: 'speed', label: 'Gets' }, { value: 'splitSpeed', label: 'Splits' }]
+const MODES: { value: boolean; label: string }[] = [{ value: false, label: 'Non-double' }, { value: true, label: 'Double' }]
 type Line = 'best' | 'typical'
-const LINES: [Line, string][] = [['best', 'PB'], ['typical', 'Median']]
+const LINES: { value: Line; label: string }[] = [{ value: 'best', label: 'PB' }, { value: 'typical', label: 'Median' }]
 const NUM: React.CSSProperties = { fontVariantNumeric: 'tabular-nums' }
 const PAD = { l: 40, r: 8, t: 8, b: 20 }
+const chartHeight = (W: number) => (W > 0 && W < 500 ? 260 : 320)
+const TABLE_HEAD = 40
+const TABLE_ROW = 35
+const SKELETON_ROWS = 3
+const BLOCK: React.CSSProperties = { borderRadius: 10, background: 'rgb(var(--ink-rgb) / 0.05)' }
 
 const rate = ([, time, size]: Step) => (size / time) * 1000
 const best = (t: ThreadSpeed) => t.steps[t.steps.length - 1]
 const latest = (t: ThreadSpeed) => t.typical[t.typical.length - 1]?.[1] ?? 0
 
+function fitRange(values: number[]) {
+  const hi = Math.max(0.1, ...values)
+  const lo = values.length ? Math.min(...values) : 0
+  const span = Math.max(hi - lo, hi * 0.2)
+  const step = niceStep(span)
+  const floor = Math.max(0, Math.floor((lo - span * 0.1) / step) * step)
+  return { floor, ceil: hi + span * 0.06, step }
+}
+
 interface Speeds { threads: ThreadSpeed[]; now: number }
 
 const cache = new Map<string, Speeds>()
 
-function useSpeeds(counter: string, kind: Kind, double: boolean): Speeds | null {
+function useSpeeds(counter: string, kind: Kind, double: boolean): { data: Speeds | null; stale: boolean } {
   const key = `${counter}|${kind}|${double}`
   const [state, setState] = useState<{ key: string; data: Speeds | null }>(() => ({ key, data: cache.get(key) ?? null }))
   useEffect(() => {
@@ -58,14 +73,26 @@ function useSpeeds(counter: string, kind: Kind, double: boolean): Speeds | null 
       .catch(() => {})
     return () => ctrl.abort()
   }, [key, counter, kind, double])
-  return state.key === key ? state.data : cache.get(key) ?? null
+  if (state.key === key) return { data: state.data, stale: false }
+  const hit = cache.get(key)
+  return hit ? { data: hit, stale: false } : { data: state.data, stale: true }
 }
 
 function Chart({ threads, now, hot, setHot, line }: { threads: ThreadSpeed[]; now: number; hot: string | null; setHot: (u: string | null) => void; line: Line }) {
   const [ref, W] = useWidth<HTMLDivElement>()
   return (
-    <div ref={ref} style={{ width: '100%', height: W < 500 ? 260 : 320 }}>
-      {W > 0 && <Lines threads={threads} now={now} hot={hot} setHot={setHot} line={line} W={W} H={W < 500 ? 260 : 320} />}
+    <div ref={ref} style={{ width: '100%', height: chartHeight(W) }}>
+      {W > 0 && <Lines threads={threads} now={now} hot={hot} setHot={setHot} line={line} W={W} H={chartHeight(W)} />}
+    </div>
+  )
+}
+
+function Skeleton() {
+  const [ref, W] = useWidth<HTMLDivElement>()
+  return (
+    <div ref={ref} className="cgg-skeleton" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ ...BLOCK, height: chartHeight(W) }} />
+      <div style={{ ...BLOCK, height: TABLE_HEAD + SKELETON_ROWS * TABLE_ROW }} />
     </div>
   )
 }
@@ -73,14 +100,13 @@ function Chart({ threads, now, hot, setHot, line }: { threads: ThreadSpeed[]; no
 function Lines({ threads, now, hot, setHot, line, W, H }: { threads: ThreadSpeed[]; now: number; hot: string | null; setHot: (u: string | null) => void; line: Line; W: number; H: number }) {
   const bg = useThemeBackground()
   const t0 = Math.min(...threads.map(t => Math.min(t.steps[0][0], t.typical[0]?.[0] ?? Infinity)))
-  const top = line === 'best'
-    ? Math.max(...threads.map(t => rate(best(t))))
-    : Math.max(0.1, ...threads.flatMap(t => t.typical.map(m => m[1])))
-  const step = niceStep(top)
-  const ceil = top * 1.06
+  const plotted = line === 'best'
+    ? threads.flatMap(t => t.steps.map(rate))
+    : threads.flatMap(t => t.typical.map(m => m[1]))
+  const { floor, ceil, step } = fitRange(plotted)
   const x = (ms: number) => PAD.l + ((ms - t0) / Math.max(1, now - t0)) * (W - PAD.l - PAD.r)
-  const y = (r: number) => PAD.t + (1 - r / ceil) * (H - PAD.t - PAD.b)
-  const ticks = Array.from({ length: Math.floor(ceil / step) + 1 }, (_, i) => i * step)
+  const y = (r: number) => PAD.t + (1 - (r - floor) / (ceil - floor)) * (H - PAD.t - PAD.b)
+  const ticks = Array.from({ length: Math.floor((ceil - floor) / step + 1e-9) + 1 }, (_, i) => +(floor + i * step).toFixed(6))
   const last = ticks[ticks.length - 1]
   const years: number[] = []
   for (let yr = new Date(t0).getFullYear() + 1; new Date(yr, 0, 1).getTime() < now; yr++) years.push(yr)
@@ -143,8 +169,8 @@ function Table({ threads, hot, setHot }: { threads: ThreadSpeed[]; hot: string |
       <thead>
         <tr>
           <th style={{ ...TH, paddingLeft: 0, textAlign: 'left' }}>Thread</th>
-          <th style={TH}>PB/s</th>
-          <th style={TH}>Median/s</th>
+          <th style={TH}>PB c/s</th>
+          <th style={TH}>Median c/s</th>
           <th style={TH}>PB</th>
           <th style={TH}>Runs</th>
         </tr>
@@ -170,47 +196,26 @@ function Table({ threads, hot, setHot }: { threads: ThreadSpeed[]; hot: string |
   )
 }
 
-function Chips<T>({ options, value, onChange }: { options: [T, string][]; value: T; onChange: (v: T) => void }) {
-  return (
-    <div role="tablist" style={{ display: 'flex', gap: 4 }}>
-      {options.map(([v, label]) => {
-        const on = v === value
-        return (
-          <button key={label} role="tab" aria-selected={on} onClick={() => onChange(v)} style={{
-            height: 28, padding: '0 10px', borderRadius: 7, cursor: 'pointer', fontSize: 12, fontWeight: on ? 800 : 600,
-            border: `1px solid ${on ? 'var(--primary)' : 'rgb(var(--ink-rgb) / 0.12)'}`,
-            background: on ? 'color-mix(in oklch, var(--primary) 16%, transparent)' : 'transparent',
-            color: on ? 'var(--primary)' : 'rgb(var(--ink-rgb) / 0.55)',
-          }}>{label}</button>
-        )
-      })}
-    </div>
-  )
-}
-
 export default function SpeedTab({ counter }: { counter: string }) {
   const [kind, setKind] = useState<Kind>('speed')
   const [double, setDouble] = useState(false)
   const [line, setLine] = useState<Line>('best')
   const [hot, setHot] = useState<string | null>(null)
-  const data = useSpeeds(counter, kind, double)
+  const { data, stale } = useSpeeds(counter, kind, double)
   const shown = useMemo(() => data?.threads ?? [], [data])
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        <Chips options={KINDS} value={kind} onChange={setKind} />
-        <Chips options={MODES} value={double} onChange={setDouble} />
-        <Chips options={LINES} value={line} onChange={setLine} />
+        <Segmented options={KINDS} value={kind} onChange={setKind} />
+        <Segmented options={MODES} value={double} onChange={setDouble} />
+        <Segmented options={LINES} value={line} onChange={setLine} />
       </div>
       {!data ? (
-        <div className="cgg-skeleton" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ height: 300, borderRadius: 10, background: 'rgb(var(--ink-rgb) / 0.05)' }} />
-          <div style={{ height: 200, borderRadius: 10, background: 'rgb(var(--ink-rgb) / 0.05)' }} />
-        </div>
+        <Skeleton />
       ) : shown.length === 0 ? (
-        <div style={{ fontSize: 13, color: 'var(--ink-4)' }}>No runs</div>
+        <div style={{ fontSize: 13, color: 'var(--ink-4)', opacity: stale ? 0.5 : 1 }}>No runs</div>
       ) : (
-        <div className="cgg-fade" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="cgg-fade" aria-busy={stale} style={{ display: 'flex', flexDirection: 'column', gap: 16, opacity: stale ? 0.5 : 1, transition: 'opacity 150ms' }}>
           <Chart threads={shown} now={data.now} hot={hot} setHot={setHot} line={line} />
           <Table threads={shown} hot={hot} setHot={setHot} />
         </div>

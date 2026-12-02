@@ -1,13 +1,14 @@
 'use client'
 
+import MetaRow from '@/components/MetaRow'
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { API } from '@/lib/apiBase'
-import Pace from '@/components/thread/Pace'
 import type { CounterInfo } from '@/lib/counterUtils'
 import ProfileTimeline, { type ProfileMetric } from './ProfileTimeline'
 import { Who } from './Who'
-import { BestPanel, type BestSpan, PartnerPanel, RankTrend, ROLLING_SPANS, rollingRange, useRolling, type RollingSpan, PeriodPanel, useDoubleTiers, useEndingsZoom, useMoments, type Grain, type Moments } from './Details'
+import { BestPanel, type BestSpan, CountTrend, PartnerPanel, RankTrend, RatioTrend, type RatioKind, ROLLING_SPANS, rollingParts, useRolling, type RollingSpan, PeriodPanel, useDoubleTiers, useEdges, useEndingsZoom, useMoments, type Edge, type Grain, type Moments } from './Details'
+import Segmented from '@/components/stats/Segmented'
 import { contrast, fillOutline, lineCasing, parseColor, useThemeBackground } from '@/lib/readableColor'
 
 interface Neighbour {
@@ -64,10 +65,9 @@ const LABEL: React.CSSProperties = {
   fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'rgb(var(--ink-rgb) / 0.55)',
 }
 
-function Hero({ total, color, firstHref, picked, onPick, standing, standingOn, onStanding }: {
+function Hero({ total, color, picked, onPick, standing, standingOn, onStanding }: {
   total: number
   color: string
-  firstHref: string | null
   picked: boolean
   onPick: () => void
   standing: Standing | null
@@ -79,18 +79,20 @@ function Hero({ total, color, firstHref, picked, onPick, standing, standingOn, o
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 'clamp(14px, 3vw, 26px)' }}>
         {standing ? (
-          <button
-            className="cgg-standing-all cgg-fade"
-            onClick={onStanding}
-            aria-expanded={standingOn}
-            style={{
-              all: 'unset', cursor: 'pointer', display: 'flex', flexDirection: 'column', paddingBottom: 4,
-              borderBottom: `3px solid ${standingOn ? color : 'transparent'}`,
-            }}
-          >
-            <span style={{ fontSize: 'clamp(2.4rem, 8vw, 3.4rem)', fontWeight: 900, letterSpacing: '-0.03em', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>#{fmt(standing.rank)}</span>
+          <div className="cgg-fade" style={{ display: 'flex', flexDirection: 'column' }}>
+            <button
+              onClick={onStanding}
+              aria-expanded={standingOn}
+              style={{
+                all: 'unset', cursor: 'pointer', fontSize: 'clamp(2.4rem, 8vw, 3.4rem)', fontWeight: 900, letterSpacing: '-0.03em',
+                lineHeight: 1, fontVariantNumeric: 'tabular-nums', paddingBottom: 4,
+                borderBottom: `3px solid ${standingOn ? color : 'transparent'}`,
+              }}
+            >
+              #{fmt(standing.rank)}
+            </button>
             <span style={{ ...LABEL, marginTop: 8 }}>All time</span>
-          </button>
+          </div>
         ) : (
           <span aria-hidden style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingBottom: 7 }}>
             <span className="cgg-skeleton-cell" style={{ width: '2.2em', height: 'clamp(2.4rem, 8vw, 3.4rem)', borderRadius: 8, background: 'rgb(var(--ink-rgb) / 0.06)' }} />
@@ -110,12 +112,7 @@ function Hero({ total, color, firstHref, picked, onPick, standing, standingOn, o
           >
             {fmt(total)}
           </button>
-          <span style={{ display: 'flex', gap: 14, alignItems: 'baseline', marginTop: 8 }}>
-            <span style={LABEL}>Counts</span>
-            {firstHref && (
-              <Link href={firstHref} style={{ fontSize: 13, fontWeight: 700, color: 'rgb(var(--ink-rgb) / 0.55)', textDecoration: 'none' }}>first count →</Link>
-            )}
-          </span>
+          <span style={{ ...LABEL, marginTop: 8 }}>Counts</span>
         </div>
         </div>
       </div>
@@ -123,55 +120,9 @@ function Hero({ total, color, firstHref, picked, onPick, standing, standingOn, o
   )
 }
 
-function GapBars({ s, me, counters, color, on, onClick }: {
-  s: Standing
-  me: CounterInfo
-  counters: Map<string, CounterInfo>
-  color: string
-  on: boolean
-  onClick: () => void
-}) {
-  const bg = useThemeBackground()
-  if (!s.above && !s.below) return null
-  const rows = [
-    ...(s.above ? [{ uuid: s.above.uuid, count: s.above.count, me: false }] : []),
-    { uuid: me.uuid, count: s.count, me: true },
-    ...(s.below ? [{ uuid: s.below.uuid, count: s.below.count, me: false }] : []),
-  ]
-  const max = rows[0].count
-  const label = (i: number) => {
-    if (i === 0) return null
-    const higher = rows[i - 1]
-    const row = rows[i]
-    return row.me ? `${fmt(higher.count - row.count + 1)} to pass` : `+${fmt(higher.count - row.count)}`
-  }
-  return (
-    <div {...clickable(on, onClick)} className={`${clickable(on, onClick).className} cgg-fade`} style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 10px', margin: '0 -10px', borderRadius: 10 }}>
-      {rows.map((row, i) => {
-        const c = row.me ? color : counters.get(row.uuid)?.color || 'var(--ink-1)'
-        const gap = label(i)
-        const higher = i > 0 ? rows[i - 1].count : row.count
-        return (
-          <div key={row.uuid} className="cgg-gap-row" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 7.5rem) minmax(0, 1fr) 5.6rem', alignItems: 'center', columnGap: 10, maskImage: row.me ? undefined : i === 0 ? 'linear-gradient(to bottom, rgb(0 0 0 / 0.12), #000 90%)' : 'linear-gradient(to top, rgb(0 0 0 / 0.12), #000 90%)' }}>
-            <span style={{ minWidth: 0, overflow: 'hidden', fontSize: 14 }}>
-              <Who c={row.me ? me : counters.get(row.uuid)} uuid={row.uuid} />
-            </span>
-            <div style={{ display: 'flex', alignItems: 'center', height: row.me ? 16 : 12 }}>
-              <div style={{ width: `${(row.count / max) * 100}%`, height: '100%', borderRadius: '0 4px 4px 0', background: c, boxShadow: fillOutline(c, bg) }} />
-              {gap && <div style={{ width: `${((higher - row.count) / max) * 100}%`, borderTop: '2px dashed rgb(var(--ink-rgb) / 0.25)' }} />}
-            </div>
-            <span style={{ fontSize: 14, fontWeight: row.me ? 900 : 700, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: row.me ? 'var(--ink-1)' : 'rgb(var(--ink-rgb) / 0.6)' }}>{fmt(row.count)}</span>
-            {gap && <span style={{ gridColumn: '2 / 4', textAlign: 'right', marginTop: -1, fontSize: 12, fontWeight: 800, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: row.me ? 'var(--ink-1)' : 'rgb(var(--ink-rgb) / 0.55)' }}>{gap}</span>}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
 type RatioSide = { label: string; n: number; color: string }
 
-function Ratio({ title, left, right }: { title: string; left: RatioSide; right: RatioSide }) {
+function Ratio({ title, left, right, on, onClick }: { title: string; left: RatioSide; right: RatioSide; on: boolean; onClick: () => void }) {
   const bg = useThemeBackground()
   const total = left.n + right.n
   if (total <= 0) return null
@@ -182,7 +133,7 @@ function Ratio({ title, left, right }: { title: string; left: RatioSide; right: 
     </span>
   )
   return (
-    <div title={`${fmt(left.n)} ${left.label} · ${fmt(right.n)} ${right.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+    <div {...clickable(on, onClick)} title={`${fmt(left.n)} ${left.label}\n${fmt(right.n)} ${right.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, borderRadius: 6, padding: 6, margin: -6 }}>
       <span style={LABEL}>{title}</span>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
         {side(left, 'left')}
@@ -198,17 +149,24 @@ function Ratio({ title, left, right }: { title: string; left: RatioSide; right: 
 
 const OTHER_SIDE = (color: string) => `color-mix(in srgb, ${color} 28%, rgb(var(--ink-rgb) / 0.30))`
 
-function Ratios({ totals, doubleCounts, color }: { totals: Totals; doubleCounts: number | null; color: string }) {
+function Ratios({ totals, doubleCounts, color, open, onOpen }: {
+  totals: Totals
+  doubleCounts: number | null
+  color: string
+  open: string | null
+  onOpen: (id: string) => void
+}) {
   const other = OTHER_SIDE(color)
+  const pick = (id: RatioKind) => ({ on: open === `ratio:${id}`, onClick: () => onOpen(`ratio:${id}`) })
   return (
     <section className="cgg-fade" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <h3 style={{ ...LABEL, margin: 0 }}>Ratios</h3>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '18px 36px' }}>
-        <Ratio title="Counts / mistakes" left={{ label: 'counts', n: totals.counts, color }} right={{ label: 'mistakes', n: totals.mistakes, color: 'var(--danger)' }} />
+        <Ratio {...pick('accuracy')} title="Counts / mistakes" left={{ label: 'counts', n: totals.counts, color }} right={{ label: 'mistakes', n: totals.mistakes, color: 'var(--danger)' }} />
         {doubleCounts !== null && (
-          <Ratio title="Non-double / double" left={{ label: 'non-double', n: Math.max(0, totals.counts - doubleCounts), color }} right={{ label: 'double', n: doubleCounts, color: other }} />
+          <Ratio {...pick('double')} title="Non-double / double" left={{ label: 'non-double', n: Math.max(0, totals.counts - doubleCounts), color }} right={{ label: 'double', n: doubleCounts, color: other }} />
         )}
-        <Ratio title="Odd / even" left={{ label: 'odd', n: totals.odds, color }} right={{ label: 'even', n: totals.evens, color: other }} />
+        <Ratio {...pick('odd')} title="Odd / even" left={{ label: 'odd', n: totals.odds, color }} right={{ label: 'even', n: totals.evens, color: other }} />
       </div>
     </section>
   )
@@ -256,6 +214,13 @@ function bestWhen(grain: BestGrain, key: string): string {
   return day(key, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+const MOMENTS = ['hour', 'minute', 'second']
+
+function bestRow(id: string): 'grains' | 'rolling' | 'moments' {
+  if (MOMENTS.includes(id)) return 'moments'
+  return id.startsWith('r') ? 'rolling' : 'grains'
+}
+
 function bestPanel(id: string): { grain: Grain; ranks: boolean } {
   const ranks = id.endsWith('Rank')
   return { grain: (ranks ? id.slice(0, -4) : id) as Grain, ranks }
@@ -282,7 +247,9 @@ function RollingRow({ rolling, open, onOpen }: { rolling: Partial<Record<Rolling
           <div key={r} {...clickable(open === `best:${r}`, () => onOpen(`best:${r}`))} style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '14px 16px', borderLeft: i ? '1px solid rgb(var(--ink-rgb) / 0.09)' : 'none', minWidth: 0 }}>
             <span style={LABEL}>{ROLLING_LABEL[r]}</span>
             <span style={{ fontSize: 20, fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>{fmt(b.value)}</span>
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'rgb(var(--ink-rgb) / 0.55)' }}>{rollingRange(r, b.key)}</span>
+            <span style={{ display: 'flex', flexWrap: 'wrap', columnGap: '0.3em', fontSize: 13, fontWeight: 600, color: 'rgb(var(--ink-rgb) / 0.55)' }}>
+              {rollingParts(r, b.key).map((part, j) => <span key={j} style={{ whiteSpace: 'nowrap' }}>{part}</span>)}
+            </span>
           </div>
         )
       })}
@@ -297,14 +264,48 @@ function MomentRow({ moments, open, onOpen }: { moments: Moments; open: string |
     <section className="cgg-moments cgg-fade" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', borderBottom: '1px solid rgb(var(--ink-rgb) / 0.09)', marginTop: -22 }}>
       {shown.map((m, i) => {
         const b = moments[m]!
-        return (
-          <div key={m} {...(m === 'hour' ? clickable(open === 'best:hour', () => onOpen('best:hour')) : {})} style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '14px 16px', borderLeft: i ? '1px solid rgb(var(--ink-rgb) / 0.09)' : 'none', minWidth: 0 }}>
+        const style: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 2, padding: '14px 16px', borderLeft: i ? '1px solid rgb(var(--ink-rgb) / 0.09)' : 'none', minWidth: 0 }
+        const body = (
+          <>
             <span style={LABEL}>{MOMENT_LABEL[m]}</span>
             <span style={{ fontSize: 20, fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>{fmt(b.value)}</span>
             <span style={{ fontSize: 13, fontWeight: 600, color: 'rgb(var(--ink-rgb) / 0.55)' }}>{new Date(b.key).toLocaleString(undefined, MOMENT_FORMAT[m])}</span>
-          </div>
+          </>
         )
+        return <div key={m} {...clickable(open === `best:${m}`, () => onOpen(`best:${m}`))} style={style}>{body}</div>
       })}
+    </section>
+  )
+}
+
+const AGO = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+const AGO_STEPS: [Intl.RelativeTimeFormatUnit, number][] = [['year', 31_536_000], ['month', 2_592_000], ['week', 604_800], ['day', 86_400], ['hour', 3_600], ['minute', 60]]
+
+function ago(ms: number) {
+  const secs = (ms - Date.now()) / 1000
+  const step = AGO_STEPS.find(([, size]) => Math.abs(secs) >= size)
+  return step ? AGO.format(Math.round(secs / step[1]), step[0]) : AGO.format(0, 'minute')
+}
+
+const EDGE_DATE: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }
+
+function EdgeCell({ label, edge, recent }: { label: string; edge: Edge; recent: boolean }) {
+  return (
+    <Link href={`/thread/${edge.thread}/${edge.uuid}`} className="cgg-click" style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '12px 16px', minWidth: 0, color: 'inherit', textDecoration: 'none' }}>
+      <span style={LABEL}>{label}</span>
+      <span style={{ fontSize: 17, fontWeight: 900 }}>{recent ? ago(edge.at) : new Date(edge.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+      <span style={{ fontSize: 13, fontWeight: 600, color: 'rgb(var(--ink-rgb) / 0.55)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <MetaRow items={[recent && new Date(edge.at).toLocaleString(undefined, EDGE_DATE), edge.thread]} />
+      </span>
+    </Link>
+  )
+}
+
+function EdgeRow({ first, last }: { first: Edge | null; last: Edge | null }) {
+  return (
+    <section className="cgg-fade" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', borderTop: '1px solid rgb(var(--ink-rgb) / 0.09)', borderBottom: '1px solid rgb(var(--ink-rgb) / 0.09)' }}>
+      {first && <EdgeCell label="First count" edge={first} recent={false} />}
+      {last && <EdgeCell label="Last count" edge={last} recent />}
     </section>
   )
 }
@@ -411,7 +412,7 @@ function EndingCells({ cells, size, digits, known, prefix, stepDigits, color, on
           color: size > 1 && n >= size ? check : n > 0 ? 'var(--ink-1)' : 'rgb(var(--ink-rgb) / 0.35)',
         }
         const text = size === 1 ? pad(cell, stepDigits) : n >= size ? '✓' : null
-        const title = `${label(cell)} · ${fmt(n)} / ${fmt(size)}`
+        const title = `${label(cell)}\n${fmt(n)} / ${fmt(size)}`
         return zoomable
           ? <button key={cell} title={title} className="cgg-cell" onClick={() => onZoom(cell)} style={{ ...style, cursor: 'pointer' }}>{text}</button>
           : <span key={cell} title={title} style={style}>{text}</span>
@@ -422,13 +423,6 @@ function EndingCells({ cells, size, digits, known, prefix, stepDigits, color, on
 
 type Tiers = Personal['collections']['endings']
 
-const MODE_BUTTON = (on: boolean): React.CSSProperties => ({
-  height: 28, padding: '0 11px', borderRadius: 7, cursor: 'pointer', fontSize: 12, fontWeight: on ? 800 : 600,
-  border: `1px solid ${on ? 'var(--primary)' : 'rgb(var(--ink-rgb) / 0.12)'}`,
-  background: on ? 'color-mix(in oklch, var(--primary) 16%, transparent)' : 'transparent',
-  color: on ? 'var(--primary)' : 'var(--foreground)',
-})
-
 function Endings({ tiers, color, uuid }: { tiers: Tiers; color: string; uuid: string }) {
   const [double, setDouble] = useState(false)
   const doubles = useDoubleTiers<Tiers>(uuid)
@@ -438,11 +432,7 @@ function Endings({ tiers, color, uuid }: { tiers: Tiers; color: string; uuid: st
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 }}>
       <h4 style={{ ...LABEL, margin: 0 }}>Modulo spread</h4>
       {hasDoubles && (
-        <div role="radiogroup" style={{ display: 'flex', gap: 4 }}>
-          {([[false, 'Non-double'], [true, 'Double']] as const).map(([d, label]) => (
-            <button key={label} role="radio" aria-checked={double === d} onClick={() => setDouble(d)} style={MODE_BUTTON(double === d)}>{label}</button>
-          ))}
-        </div>
+        <div><Segmented value={double} options={[{ value: false, label: 'Non-double' }, { value: true, label: 'Double' }]} onChange={setDouble} /></div>
       )}
       <EndingsGrid key={String(double && hasDoubles)} tiers={shown} color={color} uuid={uuid} double={double && hasDoubles} />
     </div>
@@ -592,10 +582,10 @@ function Partners({ partners, counters, uuid, open, onOpen }: {
         const c = counters.get(p.uuid)?.color || 'var(--ink-1)'
         return (
           <div key={p.uuid} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div {...clickable(open === id, () => onOpen(id))} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, max-content) minmax(40px, 1fr) auto', alignItems: 'center', gap: 12, fontSize: 15, padding: '5px 8px', borderRadius: 8 }}>
+            <div {...clickable(open === id, () => onOpen(id))} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 13rem) minmax(40px, 1fr) 5rem', alignItems: 'center', gap: 12, fontSize: 15, padding: '5px 8px', borderRadius: 8 }}>
               <Who c={counters.get(p.uuid)} uuid={p.uuid} />
               <PartnerBar share={p.count / top} color={c} />
-              <span style={{ fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmt(p.count)}</span>
+              <span style={{ fontWeight: 800, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>{fmt(p.count)}</span>
             </div>
             {open === id && <PartnerPanel uuid={uuid} partner={p.uuid} color={counters.get(p.uuid)?.color || 'var(--primary)'} />}
           </div>
@@ -630,20 +620,53 @@ function usePersonal(uuid: string): { data: Personal | null; failed: boolean } {
   return state.uuid === uuid ? state : { data: personalCache.get(uuid) ?? null, failed: false }
 }
 
-function Skeleton() {
+function Block({ h }: { h: number }) {
+  return <div style={{ height: h, borderRadius: 10, background: 'rgb(var(--ink-rgb) / 0.05)' }} />
+}
+
+function CellRow({ className, cells, h, style }: { className: string; cells: number; h: number; style?: React.CSSProperties }) {
   return (
-    <div className="cgg-skeleton" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-      {[86, 176, 300].map(h => <div key={h} style={{ height: h, borderRadius: 12, background: 'rgb(var(--ink-rgb) / 0.05)' }} />)}
+    <section className={`${className} cgg-skeleton`} style={{ display: 'grid', gridTemplateColumns: `repeat(${cells}, minmax(0, 1fr))`, gap: 6, padding: '3px 0', ...style }}>
+      {Array.from({ length: cells }, (_, i) => <Block key={i} h={h} />)}
+    </section>
+  )
+}
+
+function StandingRowSkeleton() {
+  return (
+    <div className="cgg-standing-row cgg-skeleton" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 28 }}>
+      <Block h={138} />
+      <Block h={138} />
     </div>
   )
 }
 
-export default function Overview({ uuid, me, color, total, firstHref, band, activity, onThreads, totals = null, children }: {
+const RollingSkeleton = () => <CellRow className="cgg-rolling" cells={4} h={113} style={{ marginTop: -22 }} />
+const MomentsSkeleton = () => <CellRow className="cgg-moments" cells={3} h={93} style={{ marginTop: -22 }} />
+const EdgesSkeleton = () => <CellRow className="cgg-edges" cells={2} h={86} />
+
+function Skeleton() {
+  return (
+    <>
+      <CellRow className="cgg-bests" cells={4} h={172} />
+      <RollingSkeleton />
+      <MomentsSkeleton />
+      <section className="cgg-skeleton" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '18px 36px', paddingTop: 26 }}>
+        {[0, 1, 2].map(i => <Block key={i} h={67} />)}
+      </section>
+      <EdgesSkeleton />
+      <div className="cgg-two cgg-skeleton" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 28, alignItems: 'start' }}>
+        <Block h={470} />
+        <Block h={589} />
+      </div>
+    </>
+  )
+}
+
+export default function Overview({ uuid, color, total, band, activity, onThreads, totals = null, children }: {
   uuid: string
-  me: CounterInfo
   color: string
   total: number
-  firstHref: string | null
   band: (picked: ProfileMetric | null, onPick: (m: ProfileMetric) => void) => React.ReactNode
   onThreads?: () => void
   totals?: Totals | null
@@ -657,6 +680,7 @@ export default function Overview({ uuid, me, color, total, firstHref, band, acti
   const tint = color
   const { data, failed } = usePersonal(uuid)
   const moments = useMoments(uuid)
+  const edges = useEdges(uuid)
   const rolling = useRolling(uuid)
   const counters = useMemo(() => new Map((data?.counters ?? []).map(c => [c.uuid, c])), [data])
   const standings = data
@@ -665,10 +689,14 @@ export default function Overview({ uuid, me, color, total, firstHref, band, acti
     : []
   const standingGrain = standingPanel(open)
   const bestOpen = open?.startsWith('best:') ? open.slice(5) : null
+  const ratioOpen = open?.startsWith('ratio:') ? (open.slice(6) as RatioKind) : null
   const bestKey = (id: string | null) => {
     if (!data || !id) return null
     return data.bests[id as BestId]?.key ?? null
   }
+  const bestPanelEl = bestOpen && (bestPanel(bestOpen).ranks
+    ? <PeriodPanel key={open} uuid={uuid} grain={bestPanel(bestOpen).grain} ranks rank={data?.bests[bestOpen as BestId]?.value} initialKey={bestKey(bestOpen)} color={tint} />
+    : <BestPanel key={open} uuid={uuid} span={bestOpen as BestSpan} initialKey={MOMENTS.includes(bestOpen) ? null : bestKey(bestOpen)} color={tint} rank={data?.standing.all?.rank} />)
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
@@ -685,34 +713,36 @@ export default function Overview({ uuid, me, color, total, firstHref, band, acti
           .cgg-rolling > div:nth-child(n+3) { border-top: 1px solid rgb(var(--ink-rgb) / 0.09); }
           .cgg-bests > div:nth-child(n+3) { border-top: 1px solid rgb(var(--ink-rgb) / 0.09); }
           .cgg-two { grid-template-columns: minmax(0, 1fr) !important; }
-          .cgg-gap-row { grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr) 5.2rem !important; column-gap: 8px !important; }
           .cgg-standing-row { grid-template-columns: minmax(0, 1fr) !important; }
+          .cgg-moments.cgg-skeleton > div { height: 129px !important; }
+          .cgg-edges.cgg-skeleton > div { height: 107px !important; }
         }
       `}</style>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 22, background: 'var(--background)' }}>
         <Hero
           total={total}
           color={tint}
-          firstHref={firstHref}
           picked={picked === 'counts'}
           onPick={() => toggle('counts')}
           standing={data?.standing.all ?? null}
           standingOn={open === 'standing:all'}
           onStanding={() => openOrClose('standing:all')}
         />
-        {picked === 'counts' && <ProfileTimeline uuid={uuid} metric="counts" color={tint} />}
         {band(picked, toggle)}
         {picked && picked !== 'counts' && <ProfileTimeline uuid={uuid} metric={picked} color={tint} />}
+        {!data && !failed && <StandingRowSkeleton />}
         {data?.standing.all && (
           <div className="cgg-standing-row" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 28, alignItems: 'center' }}>
-            <GapBars s={data.standing.all} me={me} counters={counters} color={tint} on={open === 'standing:all'} onClick={() => openOrClose('standing:all')} />
             <div {...clickable(open === 'standing:all', () => openOrClose('standing:all'))} style={{ borderRadius: 10, padding: 4, minWidth: 0 }}>
               <RankTrend uuid={uuid} color={tint} />
             </div>
+            <div {...clickable(picked === 'counts', () => toggle('counts'))} style={{ borderRadius: 10, padding: 4, minWidth: 0 }}>
+              <CountTrend uuid={uuid} color={tint} />
+            </div>
           </div>
         )}
-        {open === 'standing:all' && <PeriodPanel key={open} uuid={uuid} grain="all" ranks initialKey={null} color={tint} />}
-        <Pace counter={uuid} color={tint} />
+        {open === 'standing:all' && <PeriodPanel key={open} uuid={uuid} grain="all" ranks boardOnly rank={data?.standing.all?.rank} initialKey={null} color={tint} />}
+        {picked === 'counts' && <ProfileTimeline uuid={uuid} metric="counts" color={tint} />}
         {activity}
         {!data && !failed && <Skeleton />}
         {standings.length > 0 && (
@@ -723,18 +753,20 @@ export default function Overview({ uuid, me, color, total, firstHref, band, acti
           </section>
         )}
         {standingGrain && (
-          <PeriodPanel key={open} uuid={uuid} grain={standingGrain} ranks initialKey={null} color={tint} />
+          <PeriodPanel key={open} uuid={uuid} grain={standingGrain} ranks rank={data?.standing[standingGrain as 'week' | 'month']?.rank} initialKey={null} color={tint} />
         )}
         {data && <Bests bests={data.bests} open={open} onOpen={openOrClose} />}
+        {bestOpen && bestRow(bestOpen) === 'grains' && bestPanelEl}
         {data && rolling && <RollingRow rolling={rolling} open={open} onOpen={openOrClose} />}
+        {data && !rolling && <RollingSkeleton />}
+        {bestOpen && bestRow(bestOpen) === 'rolling' && bestPanelEl}
         {data && moments && <MomentRow moments={moments} open={open} onOpen={openOrClose} />}
-        {data && totals && <Ratios totals={totals} doubleCounts={data.doubleCounts ?? null} color={tint} />}
-        {bestOpen && bestPanel(bestOpen).ranks && (
-          <PeriodPanel key={open} uuid={uuid} grain={bestPanel(bestOpen).grain} ranks initialKey={bestKey(bestOpen)} color={tint} />
-        )}
-        {bestOpen && !bestPanel(bestOpen).ranks && (
-          <BestPanel key={open} uuid={uuid} span={bestOpen as BestSpan} initialKey={bestOpen === 'hour' ? null : bestKey(bestOpen)} color={tint} />
-        )}
+        {data && !moments && <MomentsSkeleton />}
+        {bestOpen && bestRow(bestOpen) === 'moments' && bestPanelEl}
+        {data && totals && <Ratios totals={totals} doubleCounts={data.doubleCounts ?? null} color={tint} open={open} onOpen={openOrClose} />}
+        {ratioOpen && <RatioTrend key={ratioOpen} uuid={uuid} ratio={ratioOpen} color={tint} />}
+        {edges && (edges.first || edges.last) && <EdgeRow first={edges.first} last={edges.last} />}
+        {data && !edges && <EdgesSkeleton />}
         {data && (
           <div className="cgg-two cgg-fade" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 28, alignItems: 'start' }}>
             <Partners partners={data.partners} counters={counters} uuid={uuid} open={open} onOpen={openOrClose} />

@@ -51,6 +51,12 @@ function shiftDays(day: Ymd, n: number): Ymd {
   return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }
 }
 
+export function zoneDayStart(date: string, addDays = 0): number | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
+  if (!m) return undefined
+  return zoneMidnight(shiftDays({ y: +m[1], m: +m[2], d: +m[3] }, addDays))
+}
+
 function weekday(day: Ymd): number {
   return new Date(Date.UTC(day.y, day.m - 1, day.d)).getUTCDay()
 }

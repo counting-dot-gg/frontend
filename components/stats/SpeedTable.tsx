@@ -64,6 +64,8 @@ interface Props {
 }
 
 const ROWS_PER_PAGE = 50
+const TIME_LINK: React.CSSProperties = { color: 'var(--primary)', fontWeight: 700, textDecoration: 'none' }
+const NARROW_CSS = '@media (max-width: 559px) { .st-wide { display: none; } .st-name { max-width: 150px; overflow: hidden; white-space: nowrap; } }'
 const DIST_CUTOFF_MS = 6 * 60 * 1000
 
 function normalizedTime(v: number) { return Number(v.toFixed(3)) }
@@ -218,7 +220,7 @@ function DistributionChart({ rows, counters, percentile }: { rows: DistributionS
                 </div>
                 <div style={{ fontSize: 10, color: '#555', lineHeight: 1.2 }}>
                   med {formatClockTime(d.median, 3)} (n={d.attempts})
-                  {typeof d.custom === 'number' && typeof percentile === 'number' && ` · p${percentile} ${formatClockTime(d.custom, 3)}`}
+                  {typeof d.custom === 'number' && typeof percentile === 'number' && `, p${percentile} ${formatClockTime(d.custom, 3)}`}
                 </div>
               </div>
             )
@@ -423,53 +425,29 @@ export const SpeedTable = memo(function SpeedTable({
 
   return (
     <div>
-      <div style={{ maxWidth: 480, marginBottom: 12 }}>
-        <CounterFilter counters={counters} selectedUUIDs={selectedFilterUUIDs} onChange={handleFilterChange} />
-      </div>
-
+      <style>{NARROW_CSS}</style>
       {totalRows === 0 && (
-        <div style={{ fontSize: 13, color: '#555', padding: '8px 0' }}>No records found for this selection.</div>
+        <>
+          <div style={{ maxWidth: 480, marginBottom: 8 }}>
+            <CounterFilter counters={counters} selectedUUIDs={selectedFilterUUIDs} onChange={handleFilterChange} />
+          </div>
+          <div style={{ fontSize: 13, color: 'var(--muted-foreground)', padding: '8px 0' }}>No records</div>
+        </>
       )}
 
       {totalRows > 0 && (
         <>
-          <div style={{ marginBottom: 16, padding: 12, background: 'rgb(var(--ink-rgb) / 0.02)', border: '1px solid rgb(var(--ink-rgb) / 0.07)', borderRadius: 8 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8, color: '#aaa' }}>Distribution (P75 and better)</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
-              {distCandidates.slice(0, 20).map(d => {
-                const c = counters.get(d.uuid)
-                const sel = selectedDistUUIDs.includes(d.uuid)
-                return (
-                  <button
-                    key={d.uuid}
-                    onClick={() => setSelectedDistUUIDs(prev => sel ? prev.filter(id => id !== d.uuid) : [...prev, d.uuid])}
-                    style={{
-                      padding: '2px 8px', borderRadius: 10, fontSize: 11, cursor: 'pointer',
-                      border: `1px solid ${sel ? (c?.color || '#f97316') : 'rgb(var(--ink-rgb) / 0.12)'}`,
-                      background: sel ? (c?.color || '#f97316') + '22' : 'transparent',
-                      color: sel ? (c?.color || '#f97316') : '#666',
-                    }}
-                  >
-                    {c ? displayName(c) : d.uuid.slice(0, 8)}
-                  </button>
-                )
-              })}
-            </div>
-            <DistributionChart rows={shownDistRows} counters={counters} percentile={percentile} />
-          </div>
-
           <div style={{ fontSize: 12, fontWeight: 600, color: '#aaa', marginBottom: 6 }}>Hall of Speed</div>
           <div style={{ overflowX: 'auto', marginBottom: 20 }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 600 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
                   <th style={thStyle}>Rank</th>
                   <th style={thStyle}>Counter</th>
                   <th style={thStyle}>Time</th>
-                  <th style={thStyle}>Replay</th>
-                  <th style={thStyle}>Start</th>
-                  <th style={thStyle}>End</th>
-                  <th style={thStyle}>Partners</th>
+                  <th className="st-wide" style={thStyle}>Start</th>
+                  <th className="st-wide" style={thStyle}>End</th>
+                  <th className="st-wide" style={thStyle}>Partners</th>
                   {isSplitTable && <th style={thStyle}>Flag</th>}
                 </tr>
               </thead>
@@ -481,20 +459,19 @@ export const SpeedTable = memo(function SpeedTable({
                   return (
                     <tr key={row.counter}>
                       <td style={tdStyle}>{row.rank}</td>
-                      <td style={tdStyle}>{c ? <CounterCell counter={c} /> : row.counter.slice(0, 8)}</td>
-                      <td style={{ ...tdStyle, fontFamily: 'monospace' }}>{formatClockTime(row.obj.time)}</td>
-                      <td style={tdStyle}><a href={getReplayHref(threadName, row.obj)} style={{ color: '#f97316', fontSize: 12 }}>Replay</a></td>
-                      <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
+                      <td className="st-name" style={tdStyle}>{c ? <CounterCell counter={c} /> : row.counter.slice(0, 8)}</td>
+                      <td style={{ ...tdStyle, fontFamily: 'monospace' }}><a href={getReplayHref(threadName, row.obj)} style={TIME_LINK}>{formatClockTime(row.obj.time)}</a></td>
+                      <td className="st-wide" style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
                         <a href={`/thread/${threadName}/${row.obj.start}`} style={{ color: '#aaa' }}>
                           {boundaryLabel(row.obj.startCount, countFormat, validationType)}
                         </a>
                       </td>
-                      <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
+                      <td className="st-wide" style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
                         <a href={`/thread/${threadName}/${row.obj.end}`} style={{ color: '#aaa' }}>
                           {boundaryLabel(row.obj.endCount, countFormat, validationType)}
                         </a>
                       </td>
-                      <td style={tdStyle}><CountersCell uuids={partners} counters={counters} /></td>
+                      <td className="st-wide" style={tdStyle}><CountersCell uuids={partners} counters={counters} /></td>
                       {isSplitTable && (
                         <td style={tdStyle}>
                           <span style={{ color: row.obj.isFake ? 'var(--danger)' : 'var(--success-ink)', fontSize: 11 }}>{row.obj.isFake ? 'Fake' : 'Real'}</span>
@@ -516,6 +493,9 @@ export const SpeedTable = memo(function SpeedTable({
             </table>
           </div>
 
+          <div style={{ maxWidth: 480, marginBottom: 8 }}>
+            <CounterFilter counters={counters} selectedUUIDs={selectedFilterUUIDs} onChange={handleFilterChange} />
+          </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12, fontWeight: 600, color: '#aaa' }}>
               Leaderboard: {totalRows.toLocaleString()} {isSplitTable ? 'splits' : 'threads'}
@@ -534,14 +514,13 @@ export const SpeedTable = memo(function SpeedTable({
             </div>
           </div>
           <div style={{ overflowX: 'auto', marginBottom: 8 }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
                   <th style={thStyle}>Rank</th>
                   <th style={thStyle}>Time</th>
-                  <th style={thStyle}>Replay</th>
-                  <th style={thStyle}>Start</th>
-                  <th style={thStyle}>End</th>
+                  <th className="st-wide" style={thStyle}>Start</th>
+                  <th className="st-wide" style={thStyle}>End</th>
                   <th style={thStyle}>Counters</th>
                   {isSplitTable && <th style={thStyle}>Flag</th>}
                 </tr>
@@ -552,14 +531,13 @@ export const SpeedTable = memo(function SpeedTable({
                   return (
                     <tr key={row.uuid ?? `${key}_${idx}`}>
                       <td style={tdStyle}>{row.rank}</td>
-                      <td style={{ ...tdStyle, fontFamily: 'monospace' }}>{formatClockTime(row.time)}</td>
-                      <td style={tdStyle}><a href={getReplayHref(threadName, row)} style={{ color: '#f97316', fontSize: 12 }}>Replay</a></td>
-                      <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
+                      <td style={{ ...tdStyle, fontFamily: 'monospace' }}><a href={getReplayHref(threadName, row)} style={TIME_LINK}>{formatClockTime(row.time)}</a></td>
+                      <td className="st-wide" style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
                         <a href={`/thread/${threadName}/${row.start}`} style={{ color: '#aaa' }}>
                           {boundaryLabel(row.startCount, countFormat, validationType)}
                         </a>
                       </td>
-                      <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
+                      <td className="st-wide" style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
                         <a href={`/thread/${threadName}/${row.end}`} style={{ color: '#aaa' }}>
                           {boundaryLabel(row.endCount, countFormat, validationType)}
                         </a>
@@ -602,6 +580,30 @@ export const SpeedTable = memo(function SpeedTable({
               {isLoadingMore && <span style={{ color: '#555' }}>Loading…</span>}
             </div>
           )}
+          <details style={{ marginTop: 20, padding: 12, background: 'rgb(var(--ink-rgb) / 0.02)', border: '1px solid rgb(var(--ink-rgb) / 0.07)', borderRadius: 8 }}>
+            <summary style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted-foreground)', cursor: 'pointer', marginBottom: 8 }}>Distribution</summary>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
+              {distCandidates.slice(0, 20).map(d => {
+                const c = counters.get(d.uuid)
+                const sel = selectedDistUUIDs.includes(d.uuid)
+                return (
+                  <button
+                    key={d.uuid}
+                    onClick={() => setSelectedDistUUIDs(prev => sel ? prev.filter(id => id !== d.uuid) : [...prev, d.uuid])}
+                    style={{
+                      padding: '2px 8px', borderRadius: 10, fontSize: 11, cursor: 'pointer',
+                      border: `1px solid ${sel ? (c?.color || '#f97316') : 'rgb(var(--ink-rgb) / 0.12)'}`,
+                      background: sel ? (c?.color || '#f97316') + '22' : 'transparent',
+                      color: sel ? (c?.color || '#f97316') : '#666',
+                    }}
+                  >
+                    {c ? displayName(c) : d.uuid.slice(0, 8)}
+                  </button>
+                )
+              })}
+            </div>
+            <DistributionChart rows={shownDistRows} counters={counters} percentile={percentile} />
+          </details>
         </>
       )}
     </div>

@@ -15,14 +15,18 @@ export function CounterCell({ counter }: { counter: CounterInfo }) {
             </div>
         }
       </div>
-      <a
-        href={`/counter/${counter.username}`}
-        style={{ color: counter.color || 'var(--ink-1)', textDecoration: 'none', fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}
-        onMouseEnter={e => (e.currentTarget.style.textDecoration = 'underline')}
-        onMouseLeave={e => (e.currentTarget.style.textDecoration = 'none')}
-      >
-        {name}
-      </a>
+      {counter.username ? (
+        <a
+          href={`/counter/${counter.username}`}
+          style={{ color: counter.color || 'var(--ink-1)', textDecoration: 'none', fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}
+          onMouseEnter={e => (e.currentTarget.style.textDecoration = 'underline')}
+          onMouseLeave={e => (e.currentTarget.style.textDecoration = 'none')}
+        >
+          {name}
+        </a>
+      ) : (
+        <span style={{ color: 'var(--muted-foreground)', fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{name}</span>
+      )}
     </div>
   )
 }
@@ -126,89 +130,6 @@ export function Spinner() {
 
 export const th: React.CSSProperties = {
   padding: '5px 8px', fontSize: 11, fontWeight: 600, color: 'var(--ink-3)', textAlign: 'center',
-}
-
-export interface AccuracyRow {
-  counter: string
-  counts: number
-  mistakes: number
-  accuracy: number
-  score: number
-}
-
-export function AccuracyTable({
-  rows,
-  counters,
-}: {
-  rows: AccuracyRow[]
-  counters: Map<string, CounterInfo>
-}) {
-  const pct = (v: number) => `${(v * 100).toFixed(2)}%`
-  return (
-    <div>
-      <div style={{ fontSize: 12, color: 'rgb(var(--ink-rgb) / 0.55)', marginBottom: 12, lineHeight: 1.5 }}>
-        Sorted by <strong style={{ color: 'var(--ink-2)', fontWeight: 600 }}>Score</strong>: the
-        accuracy we are <strong style={{ color: 'var(--ink-2)', fontWeight: 600 }}>95% confident
-        you are at least at</strong>. It is the 5th percentile of a Bayesian (Beta) posterior,
-        starting from how accuracy is actually spread on this thread and updating it with your
-        record — so a short perfect run scores below a long near-perfect one, because less of it
-        is proven.
-      </div>
-      <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', maxWidth: '100%' }}>
-        <table style={{ width: '100%', minWidth: 580, borderCollapse: 'collapse', fontSize: 13 }}>
-          <thead>
-            <tr style={{ borderBottom: '1px solid rgb(var(--ink-rgb) / 0.08)' }}>
-              <th style={th}>#</th>
-              <th style={{ ...th, textAlign: 'left' }}>Counter</th>
-              <th style={{ ...th, textAlign: 'right' }}>Accuracy</th>
-              <th
-                style={{ ...th, textAlign: 'right' }}
-                title="95% Bayesian lower bound: the 5th percentile of a Beta posterior, using a prior fitted to this thread's own accuracy distribution."
-              >
-                Score
-                <div style={{ fontSize: 9, fontWeight: 400, letterSpacing: '0.04em', opacity: 0.65, textTransform: 'none' }}>
-                  95% lower bound
-                </div>
-              </th>
-              <th style={{ ...th, textAlign: 'right' }}>Counts</th>
-              <th style={{ ...th, textAlign: 'right' }}>Mistakes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => {
-              const counter = counters.get(r.counter)
-              const m = medal(i + 1)
-              return (
-                <tr key={r.counter} style={{ borderBottom: '1px solid rgb(var(--ink-rgb) / 0.04)' }}>
-                  <td style={{
-                    padding: '5px 8px', textAlign: 'center', width: 36,
-                    background: m?.bg ?? 'transparent', color: m?.color ?? '#666',
-                    fontWeight: m ? 700 : 400, fontSize: 12,
-                  }}>{i + 1}</td>
-                  <td style={{ padding: '5px 8px' }}>
-                    {counter
-                      ? <CounterCell counter={counter} />
-                      : <span style={{ color: '#555', fontSize: 12 }}>{r.counter.slice(0, 8)}</span>}
-                  </td>
-                  <td style={{ padding: '5px 8px', textAlign: 'right', fontFamily: 'monospace', color: 'var(--ink-3)' }}>
-                    {pct(r.accuracy)}
-                  </td>
-                  <td
-                    title={`95% confident of at least ${pct(r.score)}, from ${(r.counts + r.mistakes).toLocaleString()} attempts`}
-                    style={{ padding: '5px 8px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, color: 'var(--ink-1)' }}
-                  >
-                    {pct(r.score)}
-                  </td>
-                  <td style={{ padding: '5px 8px', textAlign: 'right', color: '#666', fontSize: 12 }}>{r.counts.toLocaleString()}</td>
-                  <td style={{ padding: '5px 8px', textAlign: 'right', color: '#666', fontSize: 12 }}>{r.mistakes.toLocaleString()}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
 }
 
 export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {

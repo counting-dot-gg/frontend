@@ -14,6 +14,7 @@ import MySpeed from './MySpeed'
 import YouTab from './YouTab'
 
 import { API } from '@/lib/apiBase'
+import { zoneMidnight } from '@/app/stats/relative'
 
 interface Stats {
   leaderboard?: Record<string, number>
@@ -63,6 +64,28 @@ const EMPTY_SPEED_DATA: SpeedData = {
 }
 
 const ACCOLADE_KEYS = ['gets', 'assists', 'palindromes', 'repdigits'] as const
+const BOARD_PATTERNS: [keyof Stats, string | undefined][] = [
+  ['leaderboard', undefined], ['gets', 'get'], ['assists', 'assist'], ['palindromes', 'palindrome'], ['repdigits', 'repdigit'],
+]
+const BOARD_LIMIT = 500
+
+function dayStart(day: string, plus = 0) {
+  const [y, m, d] = day.split('-').map(Number)
+  const t = new Date(Date.UTC(y, m - 1, d + plus))
+  return zoneMidnight({ y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() })
+}
+
+function dayRange(start: string, end: string) {
+  return { from: start ? dayStart(start) : undefined, to: end ? dayStart(end, 1) : undefined }
+}
+
+async function post<T>(path: string, body: object): Promise<T> {
+  const res = await fetch(`${API}${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body),
+  })
+  if (!res.ok) throw new Error(String(res.status))
+  return res.json()
+}
 type AccoladeKey = typeof ACCOLADE_KEYS[number]
 const ACCOLADE_LABELS: Record<AccoladeKey, string> = { gets: 'Gets', assists: 'Assists', palindromes: 'Palindromes', repdigits: 'Repdigits' }
 type SubTab = 'you' | 'leaderboard' | 'accolades' | 'daily' | 'speed' | 'splits'
@@ -103,7 +126,7 @@ function LastCount({ info, validationType }: { info?: LastCountInfo | null; vali
             {displayName(counter as CounterInfo)}
           </a>
           {Number.isFinite(ts) && ts > 0 && (
-            <span> · {new Date(ts).toLocaleTimeString()}</span>
+            <span style={{ marginLeft: '0.8em' }}>{new Date(ts).toLocaleTimeString()}</span>
           )}
         </div>
       )}
@@ -281,27 +304,34 @@ export default function StatsTab({ threadName, threadUUID, doubleThread = false,
   const hasSplitStats = (stats?.splitSpeedCount ?? 0) > 0
 
   const fetchStats = useCallback(async (start: string, end: string) => {
+    if (!threadUUID) return
     const seq = ++fetchSeq.current
     setLoading(true)
     try {
-      const body: any = { thread: threadName, includeDetails: false }
-      if (start) body.startDateStr = start
-      if (end) body.endDateStr = end
-      const res = await fetch(`${API}/api/thread/stats/threadStats`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-        body: JSON.stringify(body),
-      })
-      if (!res.ok || seq !== fetchSeq.current) return
-      const data = await res.json()
+      const range = dayRange(start, end)
+      type Board = { rows: [string, number][]; counters: CounterInfo[] }
+      type Totals = { total?: number }
+      const [boards, speed, splits] = await Promise.all([
+        Promise.all(BOARD_PATTERNS.map(([, pattern]) => post<Board>('/api/stats/query', {
+          measure: 'counts', groupBy: ['counter'], threads: [threadUUID], authors: [], pattern, limit: BOARD_LIMIT, ...range,
+        }))),
+        post<Totals>('/api/stats/speed', { thread: threadName, type: 'speed', limit: 1, ...range }).catch(() => ({} as Totals)),
+        post<Totals>('/api/stats/speed', { thread: threadName, type: 'splitSpeed', limit: 1, ...range }).catch(() => ({} as Totals)),
+      ])
+      if (seq !== fetchSeq.current) return
       const cMap = new Map<string, CounterInfo>()
-      for (const c of data.counters ?? []) cMap.set(c.uuid, c)
+      const next: Stats = { speedCount: speed.total ?? 0, splitSpeedCount: splits.total ?? 0 }
+      boards.forEach((b, i) => {
+        for (const c of b.counters ?? []) cMap.set(c.uuid, c)
+        if (b.rows?.length) (next as Record<string, unknown>)[BOARD_PATTERNS[i][0]] = Object.fromEntries(b.rows)
+      })
       setCounters(cMap)
-      setStats(data.stats?.all ?? null)
+      setStats(next)
     } catch {
     } finally {
       if (seq === fetchSeq.current) setLoading(false)
     }
-  }, [threadName])
+  }, [threadName, threadUUID])
 
   useEffect(() => {
     fetchStats(startDate, endDate)
@@ -315,10 +345,8 @@ export default function StatsTab({ threadName, threadUUID, doubleThread = false,
     const seq = isSpeed ? ++speedSeq.current : ++splitSeq.current
     if (isSpeed) setSpeedLoading(true); else setSplitLoading(true)
     try {
-      const body: any = { thread: threadName, type, offset, limit, selectedUserUUIDs: selectedUUIDs, solo }
-      if (startDate) body.startDateStr = startDate
-      if (endDate) body.endDateStr = endDate
-      const res = await fetch(`${API}/api/thread/stats/threadStatsDetails`, {
+      const body = { thread: threadName, type, offset, limit, selectedUserUUIDs: selectedUUIDs, solo, ...dayRange(startDate, endDate) }
+      const res = await fetch(`${API}/api/stats/speed`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
         body: JSON.stringify(body),
       })

@@ -4,7 +4,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import {
   Hash, Home, BookOpen, BarChart2, Users, Trophy, Tag, ShoppingBag,
-  Gavel, Search, Smile, ShieldCheck, Shuffle, Type, Gift, MessageSquare, Clock, Activity, Sigma,
+  Gavel, Search, Smile, ShieldCheck, Shuffle, Type, Gift, MessageSquare, Clock, Activity,
 } from 'lucide-react'
 import { LEVEL_COLOR, useSiteStatus } from '@/lib/siteStatus'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -15,7 +15,6 @@ const navLinks = [
   { href: '/',             label: 'Home',         icon: Home },
   { href: '/threads',      label: 'Threads',      icon: Hash },
   { href: '/stats',        label: 'Stats',        icon: BarChart2 },
-  { href: '/query',        label: 'Query',        icon: Sigma },
   { href: '/counters',     label: 'Counters',     icon: Users },
   { href: '/achievements', label: 'Achievements', icon: Trophy },
   { href: '/rank',         label: 'Rank',         icon: Tag },

@@ -18,6 +18,8 @@ export interface SavedPreset {
   search: string
   bot: BotSettings
   uses: number
+  stars: number
+  starred: boolean
   createdAt: number
   updatedAt: number
   ownerUuid: string
@@ -64,13 +66,16 @@ export const createPreset = (d: PresetDraft) => send('', 'POST', d)
 export const updatePreset = (id: number, d: PresetDraft) => send(`/${id}`, 'POST', d)
 export const deletePreset = (id: number) => send(`/${id}`, 'DELETE')
 export const hidePreset = (id: number, hidden: boolean) => send(`/${id}/hide`, 'POST', { hidden })
+export const starPreset = (id: number, starred: boolean) => send(`/${id}/star`, 'POST', { starred })
 
-export async function listPresets(params: { owner?: string; sort?: 'popular' | 'new'; limit?: number }): Promise<SavedPreset[]> {
+export async function listPresets(params: { owner?: string; mine?: boolean; sort?: 'popular' | 'new'; limit?: number; q?: string }, signal?: AbortSignal): Promise<SavedPreset[]> {
   const qs = new URLSearchParams()
   if (params.owner) qs.set('owner', params.owner)
+  if (params.mine) qs.set('mine', 'true')
   if (params.sort) qs.set('sort', params.sort)
   if (params.limit) qs.set('limit', String(params.limit))
-  const res = await fetch(`${API}/api/query/presets?${qs}`, { credentials: 'include' })
+  if (params.q) qs.set('q', params.q)
+  const res = await fetch(`${API}/api/query/presets?${qs}`, { credentials: 'include', signal })
   if (!res.ok) return []
   const data: { presets?: SavedPreset[] } = await res.json()
   return data.presets ?? []

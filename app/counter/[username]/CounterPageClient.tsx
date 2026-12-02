@@ -1,6 +1,7 @@
 'use client'
 
-import BingoStats from '@/components/bingo/BingoStats'
+import MetaRow from '@/components/MetaRow'
+import GamesStats from '@/components/games/GamesStats'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import type { CounterProfile, CounterProfilePage, CounterStats } from './page'
@@ -468,8 +469,11 @@ function ThreadLeaderboard({ threadName, metric, meUuid, color }: {
         fontSize: '0.62rem', letterSpacing: '0.18em', fontWeight: 700,
         color: 'rgb(var(--ink-rgb) / 0.4)', marginBottom: 4,
       }}>
-        {SORTS.find(x => x.key === metric)?.label.toUpperCase()} · {total.toLocaleString()} ranked
-        {myRank == null && ' · you are unranked here'}
+        <MetaRow items={[
+          SORTS.find(x => x.key === metric)?.label.toUpperCase(),
+          `${total.toLocaleString()} ranked`,
+          myRank == null && 'you are unranked here',
+        ]} />
       </div>
       {pieces}
       {error && (
@@ -625,7 +629,7 @@ function ThreadStatsList({ stats, color, meUuid }: {
           fontSize: 'clamp(0.78rem, 2.4vw, 1.5rem)', letterSpacing: '0.25em',
           fontWeight: 700, color: 'rgb(var(--ink-rgb) / 0.52)',
         }}>
-          BY THREAD · {stats.length}
+          <MetaRow items={['BY THREAD', stats.length]} />
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           {SORTS.map(s => (
@@ -643,25 +647,23 @@ function ThreadStatsList({ stats, color, meUuid }: {
               {s.label}
             </button>
           ))}
-          {isPb(metric) && (
-            <div role="group" aria-label="Order personal bests by" style={{ display: 'flex', marginLeft: 6, borderRadius: 10, border: '1px solid rgb(var(--ink-rgb) / 0.12)', overflow: 'hidden' }}>
-              {([['cps', 'counts/s'], ['time', 'time']] as const).map(([k, label]) => (
-                <button
-                  key={k}
-                  onClick={() => setPbOrder(k)}
-                  aria-pressed={pbOrder === k}
-                  style={{
-                    padding: 'clamp(3px, 0.8vw, 5px) clamp(8px, 1.6vw, 11px)', border: 'none', cursor: 'pointer',
-                    fontSize: 'clamp(0.66rem, 1.5vw, 0.8rem)', fontWeight: 700,
-                    background: pbOrder === k ? `${color}1f` : 'transparent',
-                    color: pbOrder === k ? color : 'rgb(var(--ink-rgb) / 0.4)',
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
+          <div role="group" aria-label="Order personal bests by" aria-hidden={!isPb(metric)} style={{ display: 'flex', marginLeft: 6, borderRadius: 10, border: '1px solid rgb(var(--ink-rgb) / 0.12)', overflow: 'hidden', visibility: isPb(metric) ? 'visible' : 'hidden' }}>
+            {([['cps', 'counts/s'], ['time', 'time']] as const).map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => setPbOrder(k)}
+                aria-pressed={pbOrder === k}
+                style={{
+                  padding: 'clamp(3px, 0.8vw, 5px) clamp(8px, 1.6vw, 11px)', border: 'none', cursor: 'pointer',
+                  fontSize: 'clamp(0.66rem, 1.5vw, 0.8rem)', fontWeight: 700,
+                  background: pbOrder === k ? `${color}1f` : 'transparent',
+                  color: pbOrder === k ? color : 'rgb(var(--ink-rgb) / 0.4)',
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
       {sorted.map(([title, data]) => (
@@ -936,7 +938,7 @@ export default function CounterPageClient({
 
   const sitewideRank = rankProfile?.ranks.find(r => r.threadUuid == null)
   const threadRanks = rankProfile
-    ? [...rankProfile.ranks.filter(r => r.threadUuid != null)].sort((a, b) => {
+    ? [...rankProfile.ranks.filter(r => r.threadUuid != null && (r.gg > 0 || RANK_ORDER.indexOf(r.rank) > 0))].sort((a, b) => {
         const rd = RANK_ORDER.indexOf(b.rank) - RANK_ORDER.indexOf(a.rank)
         return rd !== 0 ? rd : b.division - a.division
       })
@@ -1051,7 +1053,7 @@ export default function CounterPageClient({
             )}
             {joinTs && (
               <span title={`Member for ${formatTimeDiff(Date.now() - joinTs)}`}>
-                Joined {formatDate(joinTs)} · {formatAgeShort(Date.now() - joinTs)}
+                Joined {formatDate(joinTs)} ({formatAgeShort(Date.now() - joinTs)})
               </span>
             )}
             {isOwnProfile && (
@@ -1096,7 +1098,7 @@ export default function CounterPageClient({
             flexBasis: '100%',
           }}>
             {counter.xp.toLocaleString()} {isMaxLevel(lvl) ? 'XP (max)' : `/ ${lvl.xpRequired.toLocaleString()} XP`}
-            {sitewideRank && <> · {sitewideRank.ggTotal.toLocaleString()} GG</>}
+            {sitewideRank && <span style={{ marginLeft: '0.8em' }}>{sitewideRank.ggTotal.toLocaleString()} GG</span>}
           </div>
         </div>
       </div>
@@ -1160,10 +1162,8 @@ export default function CounterPageClient({
       {tab === 'stats' && (
         <Overview
           uuid={counter.uuid}
-          me={counter}
           color={color}
           total={allStats?.counts ?? 0}
-          firstHref={allStats ? firstCountHref(allStats.first_count) : null}
           onThreads={() => setTab('threads')}
           totals={allStats ? { counts: allStats.counts, mistakes: allStats.mistakes, odds: allStats.odds, evens: allStats.evens } : null}
           band={(picked, onPick) => allStats && <AllStatsBand data={allStats} picked={picked} onPick={onPick} />}
@@ -1172,7 +1172,7 @@ export default function CounterPageClient({
           {secondsCoverage && secondsCoverage.covered > 0 && (
             <ClockCoverage coverage={secondsCoverage} color={color} />
           )}
-          <BingoStats uuid={counter.uuid} color={color} />
+          <GamesStats uuid={counter.uuid} color={color} />
         </Overview>
       )}
 
@@ -1236,7 +1236,7 @@ export default function CounterPageClient({
                         height={8}
                       />
                       <div style={{ fontSize: '0.7rem', color: 'var(--ink-5)', marginTop: 4, fontFamily: 'monospace' }}>
-                        {sitewideRank.gg.toLocaleString()} GG this div · {sitewideRank.ggTotal.toLocaleString()} total
+                        {sitewideRank.gg.toLocaleString()} GG this div, {sitewideRank.ggTotal.toLocaleString()} total
                       </div>
                     </div>
                   </div>

@@ -1,5 +1,6 @@
 import { entityText } from './QueryCharts'
-import { counterMap, dimLabel, formatKey, formatValue, isDuration, isEntity, isTimeline, nounFor, type Dim, type QueryResult, type QueryThread } from './shape'
+import { counterMap, dimLabel, formatKey, formatValue, isDuration, isEntity, isPerson, isTimeline, nounFor, type Dim, type QueryResult, type QueryThread } from './shape'
+import type { CounterInfo } from '@/lib/counterUtils'
 
 const DISCORD_LIMIT = 2000
 const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -14,19 +15,24 @@ interface Table {
 }
 
 function machineKey(d: Dim, key: string): string {
-  if (isTimeline(d) || d === 'range' || d === 'lastDigit') return key
+  if (isTimeline(d) || d === 'range') return key
   if (d === 'weekday') return WEEKDAY_NAMES[Number(key) - 1] ?? key
   if (d === 'hourOfDay') return `${key.padStart(2, '0')}:00`
-  if (d === 'lastTwo') return key.padStart(2, '0')
   return key
+}
+
+function exportName(d: Dim, key: string, counters: Map<string, CounterInfo>, threads: Map<string, QueryThread>): string {
+  if (d === 'pair') return key.split('|').map(k => exportName('counter', k, counters, threads)).join(' & ')
+  if (isPerson(d)) return counters.get(key)?.username ?? key.slice(0, 8)
+  return entityText(d, key, counters, threads)
 }
 
 function table(result: QueryResult, threads: Map<string, QueryThread>, human: boolean): Table {
   const counters = counterMap(result)
   const dims = result.groupBy
   const text = (d: Dim, key: string) => {
-    if (isEntity(d)) return entityText(d, key, counters, threads)
-    return human ? formatKey(d, key) : machineKey(d, key)
+    if (isEntity(d)) return exportName(d, key, counters, threads)
+    return human ? formatKey(d, key, result.placeEndings) : machineKey(d, key)
   }
   return {
     head: [...dims.map(dimLabel), isDuration(result.measure) && !human ? 'Milliseconds' : capitalise(nounFor(result.measure, 2))],

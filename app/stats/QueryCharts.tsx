@@ -1,16 +1,16 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { avatarUrl, displayName, type CounterInfo } from '@/lib/counterUtils'
 import {
-  counterMap, dimLabel, formatKey, formatSpan, formatSpanAxis, formatValue, isDuration, isEntity, isPerson, nounFor,
+  counterMap, dimLabel, formatKey, formatRate, formatSpan, formatSpanAxis, formatValue, isDuration, isEntity, isPerson, isRate, isSummable, nounFor,
   type Dim, type QueryResult, type QueryThread,
 } from './shape'
 import { fillOutline, lineCasing, textHalo, useThemeBackground } from '@/lib/readableColor'
-import { OTHER, buildFrame, donutSlices, drawnKind, foldSeries, type DrawnKind, type Frame, type View } from './view'
+import { OTHER, availableOptions, buildFrame, donutSlices, drawnKind, foldSeries, type DrawnKind, type Frame, type View } from './view'
 
 const SERIES = Array.from({ length: 8 }, (_, i) => `var(--series-${i + 1})`)
 const SERIES_LIGHT = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948']
@@ -47,13 +47,16 @@ const fmt = (n: number) => n.toLocaleString()
 const compact = (n: number) => Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
 const percent = (n: number, digits = 1) => `${(n * 100).toFixed(digits)}%`
 
-type Names = { counters: Map<string, CounterInfo>; threads: Map<string, QueryThread> }
+type Names = { counters: Map<string, CounterInfo>; threads: Map<string, QueryThread>; endings?: Record<string, string>; me?: string }
 
-function EntityName({ dim, id, counters, threads }: {
+const MINE_BG = 'color-mix(in oklch, var(--primary) 12%, transparent)'
+
+function EntityName({ dim, id, counters, threads, endings }: {
   dim: Dim
   id: string
   counters: Map<string, CounterInfo>
   threads: Map<string, QueryThread>
+  endings?: Record<string, string>
 }) {
   if (dim === 'pair') {
     const [a, b] = id.split('|')
@@ -76,7 +79,7 @@ function EntityName({ dim, id, counters, threads }: {
       ? <a href={`/thread/${encodeURIComponent(t.name)}`} style={{ color: 'var(--foreground)', fontWeight: 600, textDecoration: 'none' }}>{t.title}</a>
       : <span style={{ color: 'var(--muted-foreground)' }}>#{id}</span>
   }
-  return <span>{formatKey(dim, id)}</span>
+  return <span>{formatKey(dim, id, endings)}</span>
 }
 
 function CounterName({ c }: { c: CounterInfo }) {
@@ -89,11 +92,17 @@ function CounterName({ c }: { c: CounterInfo }) {
       {avatar
         ? <img src={avatar} alt="" width={18} height={18} style={{ borderRadius: '50%', flexShrink: 0 }} />
         : <span style={{ width: 18, height: 18, borderRadius: '50%', background: color, flexShrink: 0 }} />}
-      <a href={`/counter/${encodeURIComponent(c.username)}`} style={{
-        color, textShadow: halo, fontWeight: 700, textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-      }}>
-        {displayName(c)}
-      </a>
+      {c.username ? (
+        <a href={`/counter/${encodeURIComponent(c.username)}`} style={{
+          color, textShadow: halo, fontWeight: 700, textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        }}>
+          {displayName(c)}
+        </a>
+      ) : (
+        <span style={{ color: 'var(--muted-foreground)', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {displayName(c)}
+        </span>
+      )}
     </span>
   )
 }
@@ -133,7 +142,7 @@ export function Hero({ result }: { result: QueryResult }) {
       <div style={{ fontSize: 'clamp(2.4rem, 9vw, 3.6rem)', fontWeight: 900, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>
         {formatValue(result.measure, v)}
       </div>
-      {!isDuration(result.measure) && (
+      {isSummable(result.measure) && (
         <div style={{ color: 'var(--muted-foreground)', fontWeight: 600, marginTop: 6 }}>{nounFor(result.measure, v)}</div>
       )}
     </div>
@@ -144,7 +153,7 @@ export function Hero({ result }: { result: QueryResult }) {
 function keyText(dim: Dim | null, key: string, names: Names): string {
   if (key === OTHER) return 'Other'
   if (!dim) return ''
-  return isEntity(dim) ? entityText(dim, key, names.counters, names.threads) : formatKey(dim, key)
+  return isEntity(dim) ? entityText(dim, key, names.counters, names.threads) : formatKey(dim, key, names.endings)
 }
 
 function Legend({ keys, dim, names, colors, casings }: {
@@ -181,10 +190,10 @@ function RankedRow({ rank, dim, id, value, max, names, show }: {
   const fill = own || SERIES[0]
   const outline = own ? fillOutline(own, bg) : undefined
   return (
-    <li className="q-rank-row">
+    <li className="q-rank-row" style={isPerson(dim) && id === names.me ? { background: MINE_BG } : undefined}>
       <span style={{ color: 'var(--muted-foreground)', fontVariantNumeric: 'tabular-nums', fontSize: 13, fontWeight: 700, textAlign: 'right' }}>{rank}</span>
       <span style={{ fontSize: 14, minWidth: 0, overflow: 'hidden' }}>
-        <EntityName dim={dim} id={id} counters={names.counters} threads={names.threads} />
+        <EntityName dim={dim} id={id} counters={names.counters} threads={names.threads} endings={names.endings} />
       </span>
       <span className="q-rank-bar" style={{ height: 8, borderRadius: 4, background: 'rgb(var(--ink-rgb) / 0.06)', overflow: 'hidden' }}>
         <span style={{ display: 'block', width: `${(value / max) * 100}%`, height: '100%', borderRadius: 4, background: fill, boxShadow: outline }} />
@@ -220,7 +229,7 @@ function XYChart({ kind, frame, view, names, show, axis }: {
   show: (v: number) => string
   axis: (v: number) => string
 }) {
-  const folded = useMemo(() => foldSeries(frame), [frame])
+  const folded = useMemo(() => foldSeries(frame, frame.sDim && isPerson(frame.sDim) ? Infinity : undefined), [frame])
   const keys = folded.keys
   const { colors, casings } = useSeriesColors(frame.sDim, keys, names.counters)
   const data = useMemo(
@@ -251,7 +260,7 @@ function XYChart({ kind, frame, view, names, show, axis }: {
           ? <TipBox
               title={xName(String(label))}
               lines={[...payload]
-                .filter(p => p.value !== null && p.value !== undefined)
+                .filter((p, at, all) => p.value !== null && p.value !== undefined && all.findIndex(q => q.dataKey === p.dataKey) === at)
                 .sort((a, b) => Number(b.value) - Number(a.value))
                 .map(p => {
                   const i = Number(String(p.dataKey).slice(1))
@@ -400,10 +409,9 @@ function Heatmap({ frame, view, names, show, measure }: {
       <div style={{ minHeight: 20, marginTop: 8, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
         {hover && (
           <span>
-            <strong>{keyText(frame.sDim, hover.row, names)} · {keyText(frame.xDim, hover.col, names)}</strong>
-            <span style={{ color: 'var(--muted-foreground)' }}> · </span>
-            {show(frame.value(hover.col, hover.row))}
-            {!view.pct && !isDuration(measure) && ` ${nounFor(measure, frame.value(hover.col, hover.row))}`}
+            <strong>{keyText(frame.sDim, hover.row, names)} in {keyText(frame.xDim, hover.col, names)}</strong>
+            <span style={{ marginLeft: '0.8em' }}>{show(frame.value(hover.col, hover.row))}</span>
+            {!view.pct && isSummable(measure) && ` ${nounFor(measure, frame.value(hover.col, hover.row))}`}
           </span>
         )}
       </div>
@@ -430,7 +438,7 @@ function Donut({ frame, names, measure }: { frame: Frame; names: Names; measure:
               if (!active || !p) return null
               const key = String(p.name)
               const v = Number(p.value)
-              return <TipBox title={keyText(frame.xDim, key, names)} lines={[{ text: `${fmt(v)} · ${percent(total ? v / total : 0)}` }]} />
+              return <TipBox title={keyText(frame.xDim, key, names)} lines={[{ text: `${fmt(v)} (${percent(total ? v / total : 0)})` }]} />
             }} />
           </PieChart>
         </ResponsiveContainer>
@@ -455,33 +463,97 @@ function Donut({ frame, names, measure }: { frame: Frame; names: Names; measure:
   )
 }
 
-export function ResultTable({ result, threads }: { result: QueryResult; threads: Map<string, QueryThread> }) {
-  const [all, setAll] = useState(false)
+const PREVIEW_TOP = 3
+const PREVIEW_AROUND = 2
+
+type Row = QueryResult['rows'][number]
+
+function hasPerson(dims: Dim[], row: Row, me: string | undefined): boolean {
+  if (!me) return false
+  return dims.some((d, j) => (isPerson(d) && String(row[j]) === me) || (d === 'pair' && String(row[j]).split('|').includes(me)))
+}
+
+function RowsTable({ result, threads, rows, ranked, me }: {
+  result: QueryResult
+  threads: Map<string, QueryThread>
+  rows: { index: number; row: Row }[]
+  ranked: boolean
+  me?: string
+}) {
   const counters = counterMap(result)
-  const rows = all ? result.rows : result.rows.slice(0, TABLE_PREVIEW_ROWS)
   const dims = result.groupBy
+  const cell: React.CSSProperties = { padding: '6px 8px', maxWidth: 260, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }
+  const width = dims.length + (ranked ? 2 : 1)
   return (
     <div style={{ overflowX: 'auto' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
         <thead>
           <tr style={{ textAlign: 'left', color: 'var(--muted-foreground)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            {ranked && <th style={{ padding: '6px 8px', fontWeight: 700, width: 1, textAlign: 'right' }}>#</th>}
             {dims.map(d => <th key={d} style={{ padding: '6px 8px', fontWeight: 700 }}>{dimLabel(d)}</th>)}
             <th style={{ padding: '6px 8px', fontWeight: 700, textAlign: 'right' }}>{nounFor(result.measure, 2)}</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={i} style={{ borderTop: '1px solid rgb(var(--ink-rgb) / 0.06)' }}>
-              {dims.map((d, j) => (
-                <td key={d} style={{ padding: '6px 8px', maxWidth: 260, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-                  <EntityName dim={d} id={String(r[j])} counters={counters} threads={threads} />
-                </td>
-              ))}
-              <td style={{ padding: '6px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{formatValue(result.measure, Number(r[dims.length]))}</td>
-            </tr>
+          {rows.map(({ index, row }, i) => (
+            <Fragment key={index}>
+              {i > 0 && rows[i - 1].index !== index - 1 && (
+                <tr aria-hidden>
+                  <td colSpan={width} style={{ padding: '0 8px', lineHeight: '16px', color: 'var(--muted-foreground)', borderTop: '1px solid rgb(var(--ink-rgb) / 0.06)' }}>⋯</td>
+                </tr>
+              )}
+              <tr style={{ borderTop: '1px solid rgb(var(--ink-rgb) / 0.06)', background: hasPerson(dims, row, me) ? MINE_BG : undefined }}>
+                {ranked && <td style={{ ...cell, textAlign: 'right', color: 'var(--muted-foreground)', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{index + 1}</td>}
+                {dims.map((d, j) => (
+                  <td key={d} style={cell}>
+                    <EntityName dim={d} id={String(row[j])} counters={counters} threads={threads} endings={result.placeEndings} />
+                  </td>
+                ))}
+                <td style={{ ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{formatValue(result.measure, Number(row[dims.length]))}</td>
+              </tr>
+            </Fragment>
           ))}
         </tbody>
       </table>
+    </div>
+  )
+}
+
+export function TablePreview({ result, threads, ranked, me }: {
+  result: QueryResult
+  threads: Map<string, QueryThread>
+  ranked: boolean
+  me?: string
+}) {
+  const dims = result.groupBy
+  const ordered = useMemo(() => {
+    const all = result.rows.map((row, index) => ({ index, row }))
+    if (ranked) return all
+    const direction = result.measure === 'rollTime' ? -1 : 1
+    return all
+      .sort((a, b) => (Number(b.row[dims.length]) - Number(a.row[dims.length])) * direction)
+      .map(({ row }, index) => ({ index, row }))
+  }, [result, ranked, dims.length])
+  const mine = ordered.filter(r => hasPerson(dims, r.row, me))
+  const picked = new Set(ordered.slice(0, PREVIEW_TOP).map(r => r.index))
+  if (mine.length === 1) {
+    const at = mine[0].index
+    for (let i = Math.max(0, at - PREVIEW_AROUND); i <= Math.min(ordered.length - 1, at + PREVIEW_AROUND); i++) picked.add(i)
+  }
+  return <RowsTable result={result} threads={threads} rows={ordered.filter(r => picked.has(r.index))} ranked me={me} />
+}
+
+export function ResultTable({ result, threads, ranked, me }: {
+  result: QueryResult
+  threads: Map<string, QueryThread>
+  ranked: boolean
+  me?: string
+}) {
+  const [all, setAll] = useState(false)
+  const shown = all ? result.rows : result.rows.slice(0, TABLE_PREVIEW_ROWS)
+  return (
+    <div>
+      <RowsTable result={result} threads={threads} rows={shown.map((row, index) => ({ index, row }))} ranked={ranked} me={me} />
       {!all && result.rows.length > TABLE_PREVIEW_ROWS && (
         <button
           onClick={() => setAll(true)}
@@ -497,26 +569,50 @@ export function ResultTable({ result, threads }: { result: QueryResult; threads:
   )
 }
 
+export function listsItself(frame: Frame | null, kind: DrawnKind, view: View): boolean {
+  if (!frame || kind === 'number' || kind === 'table' || kind === 'donut') return true
+  return kind === 'bar' && !frame.sDim && isEntity(frame.xDim) && !view.log
+}
 
-export function useChart(result: QueryResult, view: View): { frame: Frame | null; kind: DrawnKind } {
+function usableView(result: QueryResult, frame: Frame | null, kind: DrawnKind, view: View): View {
+  const can = availableOptions(result, frame, kind)
+  return {
+    ...view,
+    stack: view.stack && can.stack,
+    pct: view.pct && can.pct,
+    cum: view.cum && can.cum,
+    log: view.log && can.log,
+    swap: view.swap && can.swap,
+  }
+}
+
+const sameOptions = (a: View, b: View) =>
+  a.stack === b.stack && a.pct === b.pct && a.cum === b.cum && a.log === b.log && a.swap === b.swap
+
+export function useChart(result: QueryResult, view: View): { frame: Frame | null; kind: DrawnKind; view: View } {
   return useMemo(() => {
-    const frame = buildFrame(result, view)
-    return { frame, kind: drawnKind(result, frame, view) }
+    const first = buildFrame(result, view)
+    const kind = drawnKind(result, first, view)
+    const usable = usableView(result, first, kind, view)
+    if (sameOptions(usable, view)) return { frame: first, kind, view }
+    return { frame: buildFrame(result, usable), kind, view: usable }
   }, [result, view])
 }
 
-export function ResultChart({ result, threads, view, frame, kind }: {
+export function ResultChart({ result, threads, view, frame, kind, me }: {
   result: QueryResult
   threads: Map<string, QueryThread>
   view: View
   frame: Frame | null
   kind: DrawnKind
+  me?: string
 }) {
-  const names = useMemo(() => ({ counters: counterMap(result), threads }), [result, threads])
+  const names = useMemo(() => ({ counters: counterMap(result), threads, endings: result.placeEndings, me }), [result, threads, me])
   if (!frame || kind === 'number') return <Hero result={result} />
   const duration = isDuration(result.measure)
-  const show = view.pct ? (v: number) => percent(v) : duration ? formatSpan : fmt
-  const axis = view.pct ? (v: number) => percent(v, 0) : duration ? formatSpanAxis : compact
+  const rate = isRate(result.measure)
+  const show = view.pct ? (v: number) => percent(v) : rate ? (v: number) => formatRate(v) : duration ? formatSpan : fmt
+  const axis = view.pct ? (v: number) => percent(v, 0) : rate ? (v: number) => formatRate(v, 1) : duration ? formatSpanAxis : compact
   if (kind === 'table') return null
   if (kind === 'donut') return <Donut frame={frame} names={names} measure={result.measure} />
   if (kind === 'heatmap') return <Heatmap frame={frame} view={view} names={names} show={show} measure={result.measure} />

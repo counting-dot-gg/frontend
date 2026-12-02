@@ -1,10 +1,11 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { axisKeys, formatKey, formatSpan, formatSpanAxis, type Dim } from '@/app/query/shape'
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { axisKeys, formatKey, formatSpan, formatSpanAxis, type Dim } from '@/app/stats/shape'
 import { API } from '@/lib/apiBase'
-import { fillOutline, useThemeBackground } from '@/lib/readableColor'
+import { lineCasing, useThemeBackground } from '@/lib/readableColor'
+import Segmented from '@/components/stats/Segmented'
 import { useChartWindow, visible, WindowStrip } from './chartWindow'
 
 export type ProfileMetric = 'counts' | 'posts' | 'mistakes' | 'seconds' | 'rate'
@@ -68,8 +69,8 @@ export function Tip({ title, lines }: { title: string; lines: string[] }) {
 export default function ProfileTimeline({ uuid, metric, color }: { uuid: string; metric: ProfileMetric; color: string }) {
   const [grain, setGrain] = useState<Dim>('month')
   const { main, counts, failed } = useSeries(uuid, metric, grain)
-  const outline = fillOutline(color, useThemeBackground())
   const barColor = metric === 'mistakes' ? 'var(--danger)' : metric === 'seconds' ? 'var(--success)' : color
+  const casing = lineCasing(barColor, useThemeBackground())
   const duration = metric === 'seconds'
   const data = useMemo(() => {
     if (!main) return []
@@ -91,40 +92,24 @@ export default function ProfileTimeline({ uuid, metric, color }: { uuid: string;
 
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 0 4px' }}>
-      <div role="radiogroup" aria-label="Group by" style={{ display: 'flex', gap: 4 }}>
-        {GRAINS.map(g => (
-          <button
-            key={g.value}
-            role="radio"
-            aria-checked={grain === g.value}
-            onClick={() => setGrain(g.value)}
-            style={{
-              height: 28, padding: '0 11px', borderRadius: 7, cursor: 'pointer', fontSize: 12, fontWeight: grain === g.value ? 800 : 600,
-              border: `1px solid ${grain === g.value ? 'var(--primary)' : 'rgb(var(--ink-rgb) / 0.12)'}`,
-              background: grain === g.value ? 'color-mix(in oklch, var(--primary) 16%, transparent)' : 'transparent',
-              color: grain === g.value ? 'var(--primary)' : 'var(--foreground)',
-            }}
-          >
-            {g.label}
-          </button>
-        ))}
-      </div>
+      <div><Segmented value={grain} options={GRAINS} onChange={setGrain} /></div>
       {failed && <span style={{ fontSize: 13, color: 'var(--danger)', fontWeight: 700 }}>Couldn’t load this chart</span>}
       {!main && !failed && <div style={{ height: 220, borderRadius: 10, background: 'rgb(var(--ink-rgb) / 0.04)' }} />}
       {main && (
         <>
         <ResponsiveContainer width="100%" height={220}>
-          <BarChart data={shown} margin={{ top: 6, right: 8, bottom: 0, left: 0 }} barCategoryGap={grain === 'day' ? 0 : 2}>
+          <LineChart data={shown} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke={GRID} />
             <XAxis dataKey="k" tickFormatter={k => formatKey(grain, String(k))} tick={AXIS_TICK} minTickGap={28} tickLine={false} axisLine={false} />
             <YAxis tickFormatter={axis} tick={AXIS_TICK} width={48} tickLine={false} axisLine={false} />
             <Tooltip
-              cursor={{ fill: 'rgb(var(--ink-rgb) / 0.05)' }}
+              cursor={{ stroke: 'rgb(var(--ink-rgb) / 0.3)', strokeWidth: 1 }}
               content={({ active, payload, label }) =>
                 active && payload?.length ? <Tip title={formatKey(grain, String(label))} lines={[show(Number(payload[0].value))]} /> : null}
             />
-            <Bar dataKey="v" fill={barColor} stroke={metric === 'mistakes' || metric === 'seconds' ? undefined : outline ? 'rgb(var(--ink-rgb) / 0.4)' : undefined} radius={[3, 3, 0, 0]} isAnimationActive={false} />
-          </BarChart>
+            {casing && <Line type="monotone" dataKey="v" stroke={casing} strokeWidth={4.5} dot={false} activeDot={false} isAnimationActive={false} />}
+            <Line type="monotone" dataKey="v" stroke={barColor} strokeWidth={2.5} dot={false} isAnimationActive={false} />
+          </LineChart>
         </ResponsiveContainer>
         {win.active && <WindowStrip win={win} keys={keys} values={values} grain={grain} color={barColor} />}
         </>

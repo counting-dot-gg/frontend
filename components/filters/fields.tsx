@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { API } from '@/lib/apiBase'
 import { avatarUrl, displayName, type CounterInfo } from '@/lib/counterUtils'
+import { textHalo, useThemeBackground } from '@/lib/readableColor'
 
 export interface FilterThread {
   uuid: string
@@ -65,26 +66,31 @@ export const dropdown: React.CSSProperties = {
   boxShadow: '0 8px 24px rgb(var(--shadow-rgb) / 0.5)',
 }
 
-export function Chip({ children, color, onRemove }: { children: React.ReactNode; color?: string; onRemove: () => void }) {
+export function Chip({ children, color, onRemove, excluded = false }: { children: React.ReactNode; color?: string; onRemove?: () => void; excluded?: boolean }) {
   return (
     <span style={{
       display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 4px 2px 8px', borderRadius: 999,
-      background: 'rgb(var(--ink-rgb) / 0.08)', fontSize: '0.76rem', fontWeight: 600,
-      color: color ?? 'var(--foreground)', maxWidth: '100%',
+      background: excluded ? 'color-mix(in oklch, var(--danger) 14%, transparent)' : 'rgb(var(--ink-rgb) / 0.08)',
+      fontSize: '0.76rem', fontWeight: 600, color: color ?? 'var(--foreground)', maxWidth: '100%',
     }}>
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <span style={{
+        display: 'inline-flex', alignItems: 'center', gap: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        textDecoration: excluded ? 'line-through' : undefined, textDecorationColor: excluded ? 'var(--danger)' : undefined,
+      }}>
         {children}
       </span>
-      <button
-        onClick={onRemove}
-        aria-label="Remove"
-        style={{
-          border: 'none', background: 'none', color: 'var(--muted-foreground)', cursor: 'pointer',
-          fontSize: 11, lineHeight: 1, padding: '2px 4px',
-        }}
-      >
-        ✕
-      </button>
+      {onRemove ? (
+        <button
+          onClick={onRemove}
+          aria-label="Remove"
+          style={{
+            border: 'none', background: 'none', color: 'var(--muted-foreground)', cursor: 'pointer',
+            fontSize: 11, lineHeight: 1, padding: '2px 4px',
+          }}
+        >
+          ✕
+        </button>
+      ) : <span style={{ width: 4 }} />}
     </span>
   )
 }
@@ -109,6 +115,8 @@ export function TagPicker<T>({
   onPick,
   renderOption,
   optionKey,
+  closeOnPick = false,
+  menuStyle,
 }: {
   placeholder: string
   chips: React.ReactNode
@@ -118,6 +126,8 @@ export function TagPicker<T>({
   onPick: (o: T) => void
   renderOption: (o: T) => React.ReactNode
   optionKey: (o: T) => string
+  closeOnPick?: boolean
+  menuStyle?: React.CSSProperties
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
@@ -129,6 +139,7 @@ export function TagPicker<T>({
     onPick(o)
     onQuery('')
     setActive(0)
+    if (closeOnPick) setOpen(false)
   }
 
   return (
@@ -156,7 +167,7 @@ export function TagPicker<T>({
         />
       </div>
       {open && options.length > 0 && (
-        <div style={dropdown}>
+        <div style={{ ...dropdown, ...menuStyle }}>
           {options.map((o, i) => (
             <div
               key={optionKey(o)}
@@ -177,29 +188,34 @@ export function TagPicker<T>({
   )
 }
 
-export function ThreadFilter({ threads, selected, onChange }: {
+export function ThreadFilter({ threads, selected, onChange, single = false, placeholder = 'All threads', omit = [], excluded = false }: {
   threads: FilterThread[]
   selected: string[]
   onChange: (uuids: string[]) => void
+  single?: boolean
+  placeholder?: string
+  omit?: string[]
+  excluded?: boolean
 }) {
   const [query, setQuery] = useState('')
   const byUuid = useMemo(() => new Map(threads.map(t => [t.uuid, t])), [threads])
   const options = useMemo(() => {
     const q = query.trim().toLowerCase()
     return [...threads]
-      .filter(t => !selected.includes(t.uuid))
+      .filter(t => !selected.includes(t.uuid) && !omit.includes(t.uuid))
       .filter(t => !q || t.title.toLowerCase().includes(q) || t.name.toLowerCase().includes(q))
       .sort((a, b) => a.title.localeCompare(b.title))
-  }, [threads, selected, query])
+  }, [threads, selected, omit, query])
 
   return (
     <TagPicker
-      placeholder={selected.length ? '' : 'All threads'}
+      placeholder={selected.length ? '' : placeholder}
       query={query}
       onQuery={setQuery}
       options={options}
       optionKey={t => t.uuid}
-      onPick={t => onChange([...selected, t.uuid])}
+      closeOnPick={single}
+      onPick={t => onChange(single ? [t.uuid] : [...selected, t.uuid])}
       renderOption={t => (
         <>
           <span style={{ color: 'var(--foreground)' }}>{t.title}</span>
@@ -207,7 +223,7 @@ export function ThreadFilter({ threads, selected, onChange }: {
         </>
       )}
       chips={selected.map(uuid => (
-        <Chip key={uuid} onRemove={() => onChange(selected.filter(s => s !== uuid))}>
+        <Chip key={uuid} excluded={excluded} onRemove={single ? undefined : () => onChange(selected.filter(s => s !== uuid))}>
           {byUuid.get(uuid)?.title ?? uuid.slice(0, 8)}
         </Chip>
       ))}
@@ -217,22 +233,18 @@ export function ThreadFilter({ threads, selected, onChange }: {
 
 export function CounterLabel({ c }: { c: CounterInfo }) {
   const avatar = avatarUrl(c, 32)
+  const bg = useThemeBackground()
   return (
     <>
       {avatar
         ? <img src={avatar} alt="" width={16} height={16} style={{ borderRadius: '50%', flexShrink: 0 }} />
         : <span style={{ width: 16, height: 16, borderRadius: '50%', background: c.color, flexShrink: 0 }} />}
-      <span style={{ color: c.color || 'var(--foreground)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName(c)}</span>
+      <span style={{ color: c.color || 'var(--foreground)', overflow: 'hidden', textOverflow: 'ellipsis', textShadow: textHalo(c.color, bg) }}>{displayName(c)}</span>
     </>
   )
 }
 
-export function UserFilter({ selected, onChange, placeholder = 'All counters' }: {
-  selected: CounterInfo[]
-  onChange: (counters: CounterInfo[]) => void
-  placeholder?: string
-}) {
-  const [query, setQuery] = useState('')
+export function useCounterLookup(query: string): CounterInfo[] {
   const [options, setOptions] = useState<CounterInfo[]>([])
   const term = useDebounced(query.trim(), LOOKUP_DEBOUNCE_MS)
 
@@ -246,7 +258,17 @@ export function UserFilter({ selected, onChange, placeholder = 'All counters' }:
     return () => ctrl.abort()
   }, [term])
 
-  const shown = term ? options.filter(o => !selected.some(s => s.uuid === o.uuid)) : []
+  return term ? options : []
+}
+
+export function UserFilter({ selected, onChange, placeholder = 'All counters', excluded = false }: {
+  selected: CounterInfo[]
+  onChange: (counters: CounterInfo[]) => void
+  placeholder?: string
+  excluded?: boolean
+}) {
+  const [query, setQuery] = useState('')
+  const shown = useCounterLookup(query).filter(o => !selected.some(s => s.uuid === o.uuid))
 
   return (
     <TagPicker
@@ -265,7 +287,7 @@ export function UserFilter({ selected, onChange, placeholder = 'All counters' }:
         </>
       )}
       chips={selected.map(c => (
-        <Chip key={c.uuid} color={c.color} onRemove={() => onChange(selected.filter(s => s.uuid !== c.uuid))}>
+        <Chip key={c.uuid} color={c.color} excluded={excluded} onRemove={() => onChange(selected.filter(s => s.uuid !== c.uuid))}>
           <CounterLabel c={c} />
         </Chip>
       ))}

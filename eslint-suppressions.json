@@ -214,22 +214,6 @@
       "count": 1
     }
   },
-  "app/stats/GraphsPanel.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "app/stats/StatsClient.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 6
-    },
-    "react-hooks/refs": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 8
-    }
-  },
   "app/status/ClientHealthPanel.tsx": {
     "react-hooks/purity": {
       "count": 1
@@ -369,11 +353,6 @@
       "count": 1
     }
   },
-  "components/stats/TimeLeaderboard.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 2
-    }
-  },
   "components/thread/AboutTab.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -461,9 +440,6 @@
     }
   },
   "components/thread/StatsTab.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
     "react-hooks/set-state-in-effect": {
       "count": 3
     }

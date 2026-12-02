@@ -1,10 +1,10 @@
-import { queryFromSearch, invalid, requestBody } from '@/app/query/request'
-import { GONE, loadPreset, type SavedPreset } from '@/app/query/presets'
-import { formatKey, formatValue, isDuration, isEntity, isPerson, nounFor, type QueryResult } from '@/app/query/shape'
+import { queryFromSearch, invalid, requestBody } from '@/app/stats/request'
+import { GONE, loadPreset, type SavedPreset } from '@/app/stats/presets'
+import { formatKey, formatValue, isDuration, isEntity, isPerson, nounFor, type QueryResult } from '@/app/stats/shape'
 import { API } from '@/lib/apiBase'
 import { SYSTEM_UUID, displayName, type CounterInfo } from '@/lib/counterUtils'
 import { escapeHtml } from '@/lib/emotes'
-import { fillOutline, pageBackground } from '@/lib/readableColor'
+import { fillOutline, pageBackground, textHalo } from '@/lib/readableColor'
 import { safeColor } from '@/lib/safeColor'
 
 const REFRESH_MS = 60_000
@@ -96,7 +96,8 @@ interface Line {
 function personHtml(key: string, counters: Map<string, CounterInfo>): string {
   const c = counters.get(key)
   if (!c) return escapeHtml(key.slice(0, 8))
-  return `<a href="/counter/${encodeURIComponent(c.username)}" style="color:${escapeHtml(safeColor(c.color))};font-weight:600;text-decoration:none">${escapeHtml(displayName(c))}</a>`
+  const halo = textHalo(c.color, pageBackground())
+  return `<a href="/counter/${encodeURIComponent(c.username)}" style="color:${escapeHtml(safeColor(c.color))};font-weight:600;text-decoration:none${halo ? `;text-shadow:${halo}` : ''}">${escapeHtml(displayName(c))}</a>`
 }
 
 function keyHtml(result: QueryResult, i: number, key: string, counters: Map<string, CounterInfo>, threadList: ThreadInfo[]): string {
@@ -120,7 +121,7 @@ function lines(b: Board, threadList: ThreadInfo[]): Line[] {
   if (n > 0 && !isEntity(result.groupBy[0])) rows.sort((a, z) => String(z[0]).localeCompare(String(a[0]), undefined, { numeric: true }))
   return rows.slice(0, b.preset.bot.rows).map(r => ({
     key: r.slice(0, n).join('|'),
-    html: r.slice(0, n).map((k, i) => keyHtml(result, i, String(k), counters, threadList)).join(' · '),
+    html: r.slice(0, n).map((k, i) => keyHtml(result, i, String(k), counters, threadList)).join(', '),
     value: Number(r[n]),
     color: isPerson(result.groupBy[0]) ? counters.get(String(r[0]))?.color : undefined,
   }))
@@ -132,7 +133,7 @@ function compactLine(items: Line[], ranked: boolean, measure: QueryResult['measu
   return items
     .slice(0, COMPACT_ITEMS)
     .map((l, i) => `<span style="white-space:nowrap">${ranked ? `<span style="${MUTED}">${i + 1}.</span> ` : ''}${l.html} <span style="font-weight:800;font-variant-numeric:tabular-nums">${formatValue(measure, l.value)}</span></span>`)
-    .join(`<span style="${MUTED}"> · </span>`)
+    .join('<span style="display:inline-block;width:0.8em"></span>')
 }
 
 function fullList(items: Line[], ranked: boolean, measure: QueryResult['measure']): string {

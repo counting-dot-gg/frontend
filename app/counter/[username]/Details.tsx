@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceArea, ReferenceDot, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { axisKeys, formatKey, shiftKey, type Dim } from '@/app/query/shape'
+import { axisKeys, formatKey, shiftKey, type Dim } from '@/app/stats/shape'
 import { API } from '@/lib/apiBase'
 import type { CounterInfo } from '@/lib/counterUtils'
 import { fillOutline, lineCasing, useThemeBackground } from '@/lib/readableColor'
@@ -84,12 +84,29 @@ const STEP_BUTTON: React.CSSProperties = {
   border: '1px solid rgb(var(--ink-rgb) / 0.12)', background: 'transparent', color: 'var(--foreground)',
 }
 
-export function Board({ uuid, grain, periodKey, onKey, color }: {
+const BOARD_TOP = 10
+const BOARD_AROUND = 2
+const BOARD_GAP = 12
+const RANK_ROW = 31
+const BEST_ROW = 49
+const ASSUMED_RANK = 100
+
+function boardHeight(rank: number | null | undefined, rowHeight: number): number {
+  const mine = (rank ?? ASSUMED_RANK) - 1
+  const shown = new Set<number>()
+  for (let i = 0; i < BOARD_TOP; i++) shown.add(i)
+  for (let i = Math.max(0, mine - BOARD_AROUND); i <= mine + BOARD_AROUND; i++) shown.add(i)
+  const gap = mine - BOARD_AROUND > BOARD_TOP
+  return shown.size * rowHeight + (gap ? BOARD_GAP : 0)
+}
+
+export function Board({ uuid, grain, periodKey, onKey, color, rank }: {
   uuid: string
   grain: Grain
   periodKey: string | null
   onKey?: (key: string) => void
   color: string
+  rank?: number | null
 }) {
   const { data, failed } = usePost<BoardData>(detailPath, { counter: uuid, kind: 'board', grain, key: periodKey ?? undefined })
   const counters = useMemo(() => new Map((data?.counters ?? []).map(c => [c.uuid, c])), [data])
@@ -110,7 +127,7 @@ export function Board({ uuid, grain, periodKey, onKey, color }: {
         )}
       </div>
       {failed && <Failed />}
-      {!data && !failed && <Placeholder height={240} />}
+      {!data && !failed && <Placeholder height={boardHeight(rank, RANK_ROW)} />}
       {data && data.rows.length === 0 && <span style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>No counts</span>}
       {data && data.rows.length > 0 && (
         <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' }}>
@@ -244,17 +261,19 @@ const PANEL: React.CSSProperties = {
   padding: 16, borderRadius: 12, border: '1px solid rgb(var(--ink-rgb) / 0.1)', background: 'rgb(var(--ink-rgb) / 0.02)',
 }
 
-export function PeriodPanel({ uuid, grain, ranks, initialKey, color }: {
+export function PeriodPanel({ uuid, grain, ranks, initialKey, color, rank, boardOnly = false }: {
   uuid: string
+  rank?: number | null
   grain: Grain
   ranks: boolean
+  boardOnly?: boolean
   initialKey: string | null
   color: string
 }) {
   const [periodKey, setPeriodKey] = useState<string | null>(initialKey)
   const axis: Dim = grain === 'all' || grain === 'month' ? 'month' : grain
   const navigable = grain !== 'all'
-  const rankData = usePost<{ rows: [string, number, number][] }>(detailPath, ranks ? { counter: uuid, kind: 'ranks', grain } : null)
+  const rankData = usePost<{ rows: [string, number, number][] }>(detailPath, ranks && !boardOnly ? { counter: uuid, kind: 'ranks', grain } : null)
   const series = useCountSeries(uuid, axis)
   const bars = useMemo(
     () => (series ? axisKeys(axis, [...series.keys()]).map(k => ({ k, v: series.get(k) ?? 0 })) : null),
@@ -262,25 +281,25 @@ export function PeriodPanel({ uuid, grain, ranks, initialKey, color }: {
   )
   const pick = navigable ? setPeriodKey : undefined
   return (
-    <section style={PANEL}>
-      <div style={{ minWidth: 0 }}>
+    <section style={boardOnly ? { ...PANEL, gridTemplateColumns: 'minmax(0, 1fr)' } : PANEL}>
+      {!boardOnly && <div style={{ minWidth: 0 }}>
         {ranks
           ? rankData.failed ? <Failed /> : rankData.data ? <RankLine rows={rankData.data.rows} grain={axis} cumulative={grain === 'all'} color={color} selected={periodKey} onPick={pick} /> : <Placeholder height={180} />
           : bars ? <CountBars data={bars} grain={axis} color={color} selected={periodKey} onPick={pick} /> : <Placeholder height={200} />}
-      </div>
-      <Board uuid={uuid} grain={grain} periodKey={navigable ? periodKey : null} onKey={navigable ? setPeriodKey : undefined} color={color} />
+      </div>}
+      <Board uuid={uuid} grain={grain} periodKey={navigable ? periodKey : null} onKey={navigable ? setPeriodKey : undefined} color={color} rank={rank} />
     </section>
   )
 }
 
 export type RollingSpan = 'r24h' | 'r7d' | 'r30d' | 'r365d'
-export type BestSpan = 'hour' | 'day' | 'week' | 'month' | 'year' | RollingSpan
+export type BestSpan = 'second' | 'minute' | 'hour' | 'day' | 'week' | 'month' | 'year' | RollingSpan
 
 export const ROLLING_SPANS: RollingSpan[] = ['r24h', 'r7d', 'r30d', 'r365d']
 const ROLLING_MINUTES: Record<RollingSpan, number> = { r24h: 24 * 60, r7d: 7 * 24 * 60, r30d: 30 * 24 * 60, r365d: 365 * 24 * 60 }
 
 const BEST_HEADING: Record<BestSpan, string> = {
-  hour: 'Best hours', day: 'Best days', week: 'Best weeks', month: 'Best months', year: 'Best years',
+  second: 'Best seconds', minute: 'Best minutes', hour: 'Best hours', day: 'Best days', week: 'Best weeks', month: 'Best months', year: 'Best years',
   r24h: 'Best 24 hours', r7d: 'Best 7 days', r30d: 'Best 30 days', r365d: 'Best 365 days',
 }
 
@@ -288,12 +307,16 @@ const isRolling = (span: BestSpan): span is RollingSpan => span.startsWith('r')
 
 const keyDate = (key: string) => new Date(key.length === 10 ? `${key}T00:00:00` : key.replace(' ', 'T'))
 
-export function rollingRange(span: RollingSpan, key: string): string {
+export function rollingParts(span: RollingSpan, key: string): [string, string] {
   const start = keyDate(key)
   const end = new Date(start.getTime() + ROLLING_MINUTES[span] * 60_000)
   const sameYear = start.getFullYear() === end.getFullYear()
   const at = (d: Date, year: boolean) => d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(year ? { year: 'numeric' } : {}) })
-  return `${at(start, !sameYear)} – ${at(end, true)}`
+  return [`${at(start, !sameYear)} –`, at(end, true)]
+}
+
+export function rollingRange(span: RollingSpan, key: string): string {
+  return rollingParts(span, key).join(' ')
 }
 
 export function useRolling(uuid: string): Partial<Record<RollingSpan, Moment>> | null {
@@ -305,6 +328,8 @@ function bestWhen(span: BestSpan, key: string): string {
   if (span === 'year') return key
   const d = keyDate(key)
   if (span === 'hour') return d.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric' })
+  if (span === 'minute') return d.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+  if (span === 'second') return d.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })
   if (span === 'month') return d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
@@ -315,14 +340,14 @@ interface BestBoardData {
   counters: CounterInfo[]
 }
 
-function BestBoard({ uuid, span, color }: { uuid: string; span: BestSpan; color: string }) {
+function BestBoard({ uuid, span, color, rank }: { uuid: string; span: BestSpan; color: string; rank?: number | null }) {
   const { data, failed } = usePost<BestBoardData>(detailPath, { counter: uuid, kind: 'bests', span })
   const counters = useMemo(() => new Map((data?.counters ?? []).map(c => [c.uuid, c])), [data])
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
       <span style={{ fontSize: 14, fontWeight: 800, minHeight: 28, display: 'flex', alignItems: 'center' }}>{BEST_HEADING[span]}</span>
       {failed && <Failed />}
-      {!data && !failed && <Placeholder height={240} />}
+      {!data && !failed && <Placeholder height={boardHeight(rank, BEST_ROW)} />}
       {data && (
         <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' }}>
           {data.rows.map((r, i) => {
@@ -354,8 +379,8 @@ function BestBoard({ uuid, span, color }: { uuid: string; span: BestSpan; color:
   )
 }
 
-export function BestPanel({ uuid, span, initialKey, color }: { uuid: string; span: BestSpan; initialKey: string | null; color: string }) {
-  const charted = span !== 'hour' && !isRolling(span)
+export function BestPanel({ uuid, span, initialKey, color, rank }: { uuid: string; span: BestSpan; initialKey: string | null; color: string; rank?: number | null }) {
+  const charted = span !== 'hour' && span !== 'minute' && span !== 'second' && !isRolling(span)
   const series = useCountSeries(uuid, charted ? (span as Dim) : 'month')
   const bars = useMemo(
     () => (series && charted ? axisKeys(span as Dim, [...series.keys()]).map(k => ({ k, v: series.get(k) ?? 0 })) : null),
@@ -364,7 +389,63 @@ export function BestPanel({ uuid, span, initialKey, color }: { uuid: string; spa
   return (
     <section style={PANEL}>
       {charted && <div style={{ minWidth: 0 }}>{bars ? <CountBars data={bars} grain={span as Dim} color={color} selected={initialKey} /> : <Placeholder height={200} />}</div>}
-      <BestBoard uuid={uuid} span={span} color={color} />
+      <BestBoard uuid={uuid} span={span} color={color} rank={rank} />
+    </section>
+  )
+}
+
+export function CountTrend({ uuid, color }: { uuid: string; color: string }) {
+  const casing = lineCasing(color, useThemeBackground())
+  const { data, failed } = usePost<{ rows: [string, number, number][] }>(detailPath, { counter: uuid, kind: 'ranks', grain: 'all' })
+  const rows = useMemo(() => (data?.rows ?? []).map(([k, , count]) => ({ k, count })), [data])
+  if (failed) return null
+  if (!data) return <Placeholder height={130} />
+  return (
+    <ResponsiveContainer width="100%" height={130}>
+      <LineChart data={rows} margin={{ top: 8, right: 10, bottom: 0, left: 0 }}>
+        <CartesianGrid vertical={false} stroke={GRID} />
+        <XAxis dataKey="k" tickFormatter={k => formatKey('month', String(k))} tick={AXIS_TICK} minTickGap={28} tickLine={false} axisLine={false} />
+        <YAxis allowDecimals={false} tickFormatter={v => Intl.NumberFormat(undefined, { notation: 'compact' }).format(v)} tick={AXIS_TICK} width={40} tickLine={false} axisLine={false} />
+        <Tooltip
+          cursor={{ stroke: 'rgb(var(--ink-rgb) / 0.3)', strokeWidth: 1 }}
+          content={({ active, payload, label }) => {
+            const p = payload?.[0]?.payload as { count: number } | undefined
+            return active && p ? <Tip title={formatKey('month', String(label))} lines={[fmt(p.count)]} /> : null
+          }}
+        />
+        {casing && <Line type="monotone" dataKey="count" stroke={casing} strokeWidth={5} dot={false} isAnimationActive={false} activeDot={false} />}
+        <Line type="monotone" dataKey="count" stroke={color} strokeWidth={3} dot={false} isAnimationActive={false} />
+      </LineChart>
+    </ResponsiveContainer>
+  )
+}
+
+export type RatioKind = 'accuracy' | 'double' | 'odd'
+
+export function RatioTrend({ uuid, ratio, color }: { uuid: string; ratio: RatioKind; color: string }) {
+  const casing = lineCasing(color, useThemeBackground())
+  const { data, failed } = usePost<{ rows: [string, number, number][] }>(detailPath, { counter: uuid, kind: 'ratio', ratio })
+  const rows = useMemo(() => (data?.rows ?? []).map(([k, part, total]) => ({ k, part, total, pct: total ? (part / total) * 100 : 0 })), [data])
+  if (failed) return <Failed />
+  if (!data) return <section style={PANEL}><Placeholder height={180} /></section>
+  return (
+    <section style={PANEL}>
+      <ResponsiveContainer width="100%" height={180}>
+        <LineChart data={rows} margin={{ top: 8, right: 10, bottom: 0, left: 0 }}>
+          <CartesianGrid vertical={false} stroke={GRID} />
+          <XAxis dataKey="k" tickFormatter={k => formatKey('month', String(k))} tick={AXIS_TICK} minTickGap={28} tickLine={false} axisLine={false} />
+          <YAxis domain={[0, 100]} tickFormatter={v => `${v}%`} tick={AXIS_TICK} width={40} tickLine={false} axisLine={false} />
+          <Tooltip
+            cursor={{ stroke: 'rgb(var(--ink-rgb) / 0.3)', strokeWidth: 1 }}
+            content={({ active, payload, label }) => {
+              const p = payload?.[0]?.payload as { part: number; total: number; pct: number } | undefined
+              return active && p ? <Tip title={formatKey('month', String(label))} lines={[`${p.pct.toFixed(1)}%`, `${fmt(p.part)} / ${fmt(p.total)}`]} /> : null
+            }}
+          />
+          {casing && <Line type="monotone" dataKey="pct" stroke={casing} strokeWidth={5} dot={false} isAnimationActive={false} activeDot={false} />}
+          <Line type="monotone" dataKey="pct" stroke={color} strokeWidth={3} dot={false} isAnimationActive={false} />
+        </LineChart>
+      </ResponsiveContainer>
     </section>
   )
 }
@@ -390,6 +471,13 @@ interface Zoomed {
   cells: number[]
   cellSize: number
   step: number
+}
+
+export type Edge = { at: number; thread: string; uuid: string }
+export type Edges = { first: Edge | null; last: Edge | null }
+
+export function useEdges(uuid: string): Edges | null {
+  return usePost<Edges>(detailPath, { counter: uuid, kind: 'edges' }).data
 }
 
 export type Moment = { key: string; value: number }

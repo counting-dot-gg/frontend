@@ -1,9 +1,9 @@
 import type { Metadata } from 'next'
 import { notFound, permanentRedirect } from 'next/navigation'
 import { apiFetch } from '@/lib/apiFetch'
-import QueryClient from '../../query/QueryClient'
-import { presetIdFromParam, type SavedPreset } from '../../query/presets'
-import { API_HOST, getThreads, getViewer, toSearch } from '../../query/serverData'
+import QueryClient from '../../stats/QueryClient'
+import { presetIdFromParam, type SavedPreset } from '../../stats/presets'
+import { API_HOST, getThreads, getViewer, toSearch } from '../../stats/serverData'
 
 async function getPreset(slug: string): Promise<SavedPreset | null> {
   const id = presetIdFromParam(slug)

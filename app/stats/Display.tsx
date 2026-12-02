@@ -2,26 +2,34 @@
 
 import { useState } from 'react'
 import type { QueryResult } from './shape'
+import { ChartArea, ChartColumn, ChartLine, ChartPie, Grid3x3, Table2, type LucideIcon } from 'lucide-react'
+import { iconButton } from './ui'
 import { KINDS, allowedKinds, availableOptions, type DrawnKind, type Frame, type View } from './view'
 
 const TOGGLES: { key: 'stack' | 'pct' | 'cum' | 'log' | 'swap'; label: string }[] = [
   { key: 'stack', label: 'Stacked' },
   { key: 'pct', label: 'Share %' },
   { key: 'cum', label: 'Running total' },
-  { key: 'log', label: 'Log scale' },
+  { key: 'log', label: 'Log' },
   { key: 'swap', label: 'Swap axes' },
 ]
 
+type Charted = Exclude<DrawnKind, 'number'>
+
+const ICONS: Record<Charted, LucideIcon> = {
+  bar: ChartColumn, line: ChartLine, area: ChartArea, heatmap: Grid3x3, donut: ChartPie, table: Table2,
+}
+
 const TITLE_MAX = 120
 
-const choice = (on: boolean, enabled = true): React.CSSProperties => ({
-  height: 32, borderRadius: 8, cursor: enabled ? 'pointer' : 'default', fontSize: 13, fontWeight: on ? 800 : 600,
+const pill = (on: boolean): React.CSSProperties => ({
+  height: 28, padding: '0 10px', borderRadius: 999, cursor: 'pointer', fontSize: 12, fontWeight: on ? 800 : 600, whiteSpace: 'nowrap',
   border: `1px solid ${on ? 'var(--primary)' : 'rgb(var(--ink-rgb) / 0.12)'}`,
   background: on ? 'color-mix(in oklch, var(--primary) 16%, transparent)' : 'transparent',
-  color: on ? 'var(--primary)' : 'var(--foreground)', opacity: enabled ? 1 : 0.35,
+  color: on ? 'var(--primary)' : 'var(--muted-foreground)',
 })
 
-export default function Display({ result, frame, kind, view, onChange }: {
+export default function ChartTools({ result, frame, kind, view, onChange }: {
   result: QueryResult
   frame: Frame | null
   kind: DrawnKind
@@ -32,41 +40,26 @@ export default function Display({ result, frame, kind, view, onChange }: {
   const options = availableOptions(result, frame, kind)
   const set = (patch: Partial<View>) => onChange({ ...view, ...patch })
   const toggles = TOGGLES.filter(t => options[t.key])
+  const kinds = KINDS.filter((k): k is { value: Charted; label: string } => k.value !== 'auto' && allowed.has(k.value))
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div role="radiogroup" aria-label="Chart" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
-        {KINDS.map(k => {
-          const enabled = allowed.has(k.value)
-          const active = view.kind === k.value || (view.kind !== 'auto' && !allowed.has(view.kind) && k.value === 'auto')
-          const label = k.value === 'auto' && view.kind === 'auto' ? `Auto · ${KINDS.find(x => x.value === kind)?.label ?? ''}` : k.label
-          return (
-            <button
-              key={k.value}
-              role="radio"
-              aria-checked={active}
-              disabled={!enabled}
-              onClick={() => set({ kind: k.value })}
-              style={{ ...choice(active, enabled), gridColumn: k.value === 'auto' ? '1 / -1' : undefined }}
-            >
-              {label}
-            </button>
-          )
-        })}
-      </div>
-      {toggles.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {toggles.map(t => (
-            <button
-              key={t.key}
-              aria-pressed={view[t.key]}
-              onClick={() => set({ [t.key]: !view[t.key] })}
-              style={{ ...choice(view[t.key]), height: 30, padding: '0 11px', borderRadius: 999 }}
-            >
-              {t.label}
-            </button>
-          ))}
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+      {kinds.length > 1 && (
+        <div role="radiogroup" aria-label="Chart" style={{ display: 'flex', gap: 2, padding: 2, borderRadius: 9, background: 'rgb(var(--ink-rgb) / 0.05)' }}>
+          {kinds.map(k => {
+            const Icon = ICONS[k.value]
+            return (
+              <button key={k.value} role="radio" aria-checked={kind === k.value} aria-label={k.label} title={k.label} onClick={() => set({ kind: k.value })} style={iconButton(kind === k.value)}>
+                <Icon size={16} />
+              </button>
+            )
+          })}
         </div>
       )}
+      {toggles.map(t => (
+        <button key={t.key} aria-pressed={view[t.key]} onClick={() => set({ [t.key]: !view[t.key] })} style={pill(view[t.key])}>
+          {t.label}
+        </button>
+      ))}
     </div>
   )
 }

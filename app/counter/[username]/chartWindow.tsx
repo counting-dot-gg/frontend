@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { formatKey, type Dim } from '@/app/query/shape'
+import { formatKey, type Dim } from '@/app/stats/shape'
 
 const SPAN: Partial<Record<Dim, number>> = { month: 72, week: 78, day: 92 }
 const MAX_POINTS = 260

@@ -1,4 +1,4 @@
-import { axisKeys, isDuration, isEntity, isTimeline, type Dim, type QueryResult } from './shape'
+import { addsUp, axisKeys, isEntity, isTimeline, type Dim, type QueryResult } from './shape'
 
 export type Kind = 'auto' | 'bar' | 'line' | 'area' | 'heatmap' | 'donut' | 'table'
 export type DrawnKind = Exclude<Kind, 'auto'> | 'number'
@@ -142,10 +142,10 @@ export function buildFrame(result: QueryResult, view: View): Frame | null {
   return { xDim, sDim, xKeys, series, value: (x, s) => matrix.get(x)?.get(s) ?? 0, total }
 }
 
-export function foldSeries(frame: Frame): { keys: string[]; value: (x: string, s: string) => number } {
-  if (frame.series.length <= MAX_COLOURS) return { keys: frame.series, value: frame.value }
-  const kept = frame.series.slice(0, MAX_COLOURS - 1)
-  const rest = frame.series.slice(MAX_COLOURS - 1)
+export function foldSeries(frame: Frame, max = MAX_COLOURS): { keys: string[]; value: (x: string, s: string) => number } {
+  if (frame.series.length <= max) return { keys: frame.series, value: frame.value }
+  const kept = frame.series.slice(0, max - 1)
+  const rest = frame.series.slice(max - 1)
   return {
     keys: [...kept, OTHER],
     value: (x, s) => (s === OTHER ? rest.reduce((t, r) => t + frame.value(x, r), 0) : frame.value(x, s)),
@@ -178,7 +178,7 @@ export function allowedKinds(result: QueryResult, frame: Frame | null): Set<Kind
     out.add('area')
   }
   if (heatmapFits(frame)) out.add('heatmap')
-  if (result.groupBy.length === 1 && !isDuration(result.measure)) out.add('donut')
+  if (result.groupBy.length === 1 && addsUp(result)) out.add('donut')
   return out
 }
 
@@ -209,7 +209,7 @@ export interface Options {
 export function availableOptions(result: QueryResult, frame: Frame | null, kind: DrawnKind): Options {
   const multi = !!frame && frame.series.length > 1
   const plotted = kind === 'bar' || kind === 'line' || kind === 'area'
-  const summable = !isDuration(result.measure)
+  const summable = addsUp(result)
   return {
     stack: summable && multi && (kind === 'bar' || kind === 'area'),
     pct: summable && !!frame && kind !== 'donut' && kind !== 'table',
