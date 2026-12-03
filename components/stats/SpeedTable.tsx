@@ -78,7 +78,7 @@ function formatClockTime(ms: number, decimals = 3): string {
   const m = Math.floor((totalSec % 3600) / 60)
   const s = totalSec % 60
   const secStr = decimals > 0 ? s.toFixed(decimals) : String(Math.floor(s))
-  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${secStr.padStart(decimals > 0 ? 6 + decimals : 2, '0')}`
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${secStr.padStart(decimals > 0 ? 3 + decimals : 2, '0')}`
   if (m > 0) return `${m}:${secStr.padStart(decimals > 0 ? 3 + decimals : 2, '0')}`
   return secStr
 }
@@ -88,7 +88,7 @@ function boundaryLabel(raw: string | undefined, format: string, validationType?:
   return standardizeCountFormat(raw, format, validationType)
 }
 
-function getReplayHref(threadName: string, record: SpeedRecord): string {
+export function getReplayHref(threadName: string, record: SpeedRecord): string {
   const s = Number(record.startCountNumber)
   const e = Number(record.endCountNumber)
   if (Number.isFinite(s) && Number.isFinite(e)) {
@@ -216,7 +216,7 @@ function DistributionChart({ rows, counters, percentile }: { rows: DistributionS
             return (
               <div key={d.uuid} style={{ height: ROW_H, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                 <div style={{ fontSize: 11, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: c?.color || '#ddd' }}>
-                  {c ? displayName(c) : d.uuid.slice(0, 8)}
+                  {c ? displayName(c) : UNKNOWN}
                 </div>
                 <div style={{ fontSize: 10, color: '#555', lineHeight: 1.2 }}>
                   med {formatClockTime(d.median, 3)} (n={d.attempts})
@@ -263,12 +263,18 @@ function DistributionChart({ rows, counters, percentile }: { rows: DistributionS
   )
 }
 
+const UNKNOWN = 'Unknown'
+
+function Unknown() {
+  return <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{UNKNOWN}</span>
+}
+
 function CountersCell({ uuids, counters }: { uuids: string[]; counters: Map<string, CounterInfo> }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       {uuids.map(uuid => {
         const c = counters.get(uuid)
-        return c ? <CounterCell key={uuid} counter={c} /> : <span key={uuid} style={{ fontSize: 11, color: '#555' }}>{uuid.slice(0, 8)}</span>
+        return c ? <CounterCell key={uuid} counter={c} /> : <Unknown key={uuid} />
       })}
     </div>
   )
@@ -459,7 +465,7 @@ export const SpeedTable = memo(function SpeedTable({
                   return (
                     <tr key={row.counter}>
                       <td style={tdStyle}>{row.rank}</td>
-                      <td className="st-name" style={tdStyle}>{c ? <CounterCell counter={c} /> : row.counter.slice(0, 8)}</td>
+                      <td className="st-name" style={tdStyle}>{c ? <CounterCell counter={c} /> : <Unknown />}</td>
                       <td style={{ ...tdStyle, fontFamily: 'monospace' }}><a href={getReplayHref(threadName, row.obj)} style={TIME_LINK}>{formatClockTime(row.obj.time)}</a></td>
                       <td className="st-wide" style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
                         <a href={`/thread/${threadName}/${row.obj.start}`} style={{ color: '#aaa' }}>
@@ -597,7 +603,7 @@ export const SpeedTable = memo(function SpeedTable({
                       color: sel ? (c?.color || '#f97316') : '#666',
                     }}
                   >
-                    {c ? displayName(c) : d.uuid.slice(0, 8)}
+                    {c ? displayName(c) : UNKNOWN}
                   </button>
                 )
               })}

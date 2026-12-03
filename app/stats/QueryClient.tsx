@@ -495,7 +495,7 @@ export default function QueryClient({ threads, initialSearch, viewer, preset: in
                   search={queryToSearch(q)}
                   preset={preset}
                   viewer={viewer}
-                  suggestedTitle={q.view.title || autoTitle}
+                  title={q.view.title || preset?.title || autoTitle}
                   hasThreads={q.threads.length > 0}
                   onSaved={setPreset}
                 />

@@ -5,6 +5,7 @@ import { dropdown, useOutsideClose } from '@/components/filters/fields'
 import { canCopyImage, copyChartPng, openChartPng } from './chartImage'
 import { exportFileName, exportText, type ExportFormat } from './exports'
 import type { QueryResult, QueryThread } from './shape'
+import { copyText } from '@/lib/copyText'
 
 const DONE_MS = 1200
 
@@ -29,25 +30,6 @@ function saveFile(text: string, name: string, mime: string) {
   a.download = name
   a.click()
   URL.revokeObjectURL(url)
-}
-
-async function copyText(text: string): Promise<boolean> {
-  if (navigator.clipboard && window.isSecureContext) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return true
-    } catch {}
-  }
-  const area = document.createElement('textarea')
-  area.value = text
-  area.setAttribute('readonly', '')
-  area.style.position = 'fixed'
-  area.style.opacity = '0'
-  document.body.appendChild(area)
-  area.select()
-  const ok = document.execCommand('copy')
-  area.remove()
-  return ok
 }
 
 const noSubscribe = () => () => {}

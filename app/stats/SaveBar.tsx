@@ -6,9 +6,10 @@ import { CheckToggle, Segmented, dropdown, fieldBox, useOutsideClose } from '@/c
 import { avatarUrl, displayName } from '@/lib/counterUtils'
 import { sameSearch } from './request'
 import {
-  BOT_ROWS, DEFAULT_BOT, botCommand, createPreset, deletePreset, hidePreset, starPreset, updatePreset,
-  type BotRows, type BotSettings, type SavedPreset, type Viewer,
+  BOT_ROWS, BOT_SHOWS, DEFAULT_BOT, botCommand, createPreset, deletePreset, hidePreset, starPreset, updatePreset,
+  type BotRows, type BotSettings, type BotShows, type SavedPreset, type Viewer,
 } from './presets'
+import { copyText } from '@/lib/copyText'
 
 const CONFIRM_MS = 3000
 const COPIED_MS = 1200
@@ -36,26 +37,68 @@ const buttonStyle = (primary = false): React.CSSProperties => ({
   borderColor: primary ? 'var(--primary)' : fieldBox.borderColor,
 })
 
-function CommandChip({ preset }: { preset: SavedPreset }) {
+const SHOWS_LABEL: Record<BotShows, string> = { bars: 'Bars', table: 'Table', lines: 'Lines', area: 'Area', donut: 'Donut' }
+
+function BotMenu({ bot, onChange }: { bot: BotSettings; onChange: (b: BotSettings) => void }) {
+  const row: React.CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, fontSize: 12, fontWeight: 600, color: 'var(--muted-foreground)' }
+  return (
+    <div style={{ ...dropdown, left: 'auto', right: 0, width: 'max-content', maxWidth: 'calc(100vw - 32px)', maxHeight: 'none', padding: 12, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--font-sans, inherit)' }}>
+      <div style={row}>
+        Shows
+        <Segmented<BotShows>
+          value={bot.shows}
+          options={BOT_SHOWS.map(v => ({ value: v, label: SHOWS_LABEL[v] }))}
+          onChange={shows => onChange({ ...bot, shows })}
+        />
+      </div>
+      <div style={row}>
+        Rows
+        <Segmented<string>
+          value={String(bot.rows)}
+          options={BOT_ROWS.map(r => ({ value: String(r), label: String(r) }))}
+          onChange={v => onChange({ ...bot, rows: Number(v) as BotRows })}
+        />
+      </div>
+      <CheckToggle on={bot.here} onChange={here => onChange({ ...bot, here })} label="Called thread only" />
+    </div>
+  )
+}
+
+function CommandChip({ preset, editable, onBot }: { preset: SavedPreset; editable: boolean; onBot: (b: BotSettings) => void }) {
   const [copied, setCopied] = useState(false)
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLSpanElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  useOutsideClose(ref, open, close)
   const command = botCommand(preset)
   useEffect(() => {
     if (!copied) return
     const t = setTimeout(() => setCopied(false), COPIED_MS)
     return () => clearTimeout(t)
   }, [copied])
+  const small = (on: boolean): React.CSSProperties => ({
+    flex: 'none', height: 26, padding: '0 6px', border: 'none', borderRadius: 6, background: 'transparent', cursor: 'pointer',
+    fontFamily: 'inherit', fontSize: 12, fontWeight: 700, color: on ? 'var(--primary)' : 'var(--muted-foreground)',
+  })
   return (
-    <button
-      onClick={() => navigator.clipboard?.writeText(command).then(() => setCopied(true), () => {})}
-      title="Copy"
+    <span
+      ref={ref}
       style={{
-        ...fieldBox, height: 34, padding: '0 10px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8,
+        ...fieldBox, position: 'relative', height: 34, padding: '0 4px 0 10px', display: 'inline-flex', alignItems: 'center', gap: 2,
         fontFamily: 'var(--font-mono)', fontSize: 12.5, color: 'var(--foreground)', maxWidth: '100%', minWidth: 0,
       }}
     >
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{command}</span>
-      <span style={{ fontFamily: 'inherit', fontSize: 12, fontWeight: 700, color: copied ? 'var(--primary)' : 'var(--muted-foreground)' }}>{copied ? 'Copied' : 'Copy'}</span>
-    </button>
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', userSelect: 'all', cursor: 'text', marginRight: 2 }}>{command}</span>
+      <button onClick={() => copyText(command).then(ok => setCopied(ok))} style={small(copied)}>
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+      {editable && (
+        <button aria-label="ggbot settings" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} style={{ ...small(open), fontSize: 15, letterSpacing: 1 }}>
+          ⋯
+        </button>
+      )}
+      {open && <BotMenu bot={preset.bot} onChange={onBot} />}
+    </span>
   )
 }
 
@@ -76,64 +119,18 @@ export function Owner({ preset }: { preset: SavedPreset }) {
   )
 }
 
-function SaveForm({ initialTitle, initialBot, onSave, busy, error }: {
-  initialTitle: string
-  initialBot: BotSettings
-  onSave: (title: string, bot: BotSettings) => void
-  busy: boolean
-  error: string | null
-}) {
-  const [title, setTitle] = useState(initialTitle)
-  const [bot, setBot] = useState<BotSettings>(initialBot)
-  return (
-    <form
-      onSubmit={e => { e.preventDefault(); if (title.trim()) onSave(title.trim(), bot) }}
-      style={{ ...dropdown, left: 'auto', right: 0, width: 300, maxWidth: 'calc(100vw - 32px)', maxHeight: 'none', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
-    >
-      <input
-        autoFocus
-        value={title}
-        maxLength={120}
-        onChange={e => setTitle(e.target.value)}
-        aria-label="Name"
-        placeholder="Name"
-        style={{ ...fieldBox, height: 36, padding: '0 10px', boxSizing: 'border-box', width: '100%', outline: 'none', fontWeight: 700 }}
-      />
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--muted-foreground)', fontWeight: 600 }}>
-        ggbot rows
-        <Segmented<string>
-          value={String(bot.rows)}
-          options={BOT_ROWS.map(r => ({ value: String(r), label: String(r) }))}
-          onChange={v => setBot({ ...bot, rows: Number(v) as BotRows })}
-        />
-      </div>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <CheckToggle on={bot.here} onChange={here => setBot({ ...bot, here })} label="Called thread only" />
-      </div>
-      {error && <div style={{ fontSize: 12, color: 'var(--danger)' }}>{error}</div>}
-      <button type="submit" disabled={busy || !title.trim()} style={{ ...buttonStyle(true), justifyContent: 'center', opacity: busy ? 0.6 : 1 }}>
-        Save
-      </button>
-    </form>
-  )
-}
-
-export default function SaveBar({ search, preset, viewer, suggestedTitle, hasThreads, onSaved }: {
+export default function SaveBar({ search, preset, viewer, title, hasThreads, onSaved }: {
   search: string
   preset: SavedPreset | null
   viewer: Viewer | null
-  suggestedTitle: string
+  title: string
   hasThreads: boolean
   onSaved: (p: SavedPreset) => void
 }) {
   const router = useRouter()
-  const [mode, setMode] = useState<'closed' | 'update' | 'new'>('closed')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  const close = useCallback(() => setMode('closed'), [])
-  useOutsideClose(ref, mode !== 'closed', close)
 
   useEffect(() => {
     if (!confirming) return
@@ -141,28 +138,35 @@ export default function SaveBar({ search, preset, viewer, suggestedTitle, hasThr
     return () => clearTimeout(t)
   }, [confirming])
 
+  const freshBot: BotSettings = { ...DEFAULT_BOT, here: !hasThreads }
   const canSave = !!viewer && !viewer.restricted
   const canEdit = canSave && !!preset && viewer?.uuid === preset.ownerUuid
   const canDelete = canEdit || (!!viewer?.staff && !!preset)
   const changed = !!preset && !sameSearch(search, preset.search)
 
-  const save = async (title: string, bot: BotSettings) => {
+  const run = async (job: () => Promise<void>) => {
     setBusy(true)
     setError(null)
     try {
-      if (mode === 'update' && preset) {
-        onSaved(await updatePreset(preset.id, { title, search, bot }))
-      } else {
-        const created = await createPreset({ title, search, bot })
-        router.push(created.path)
-      }
-      setMode('closed')
+      await job()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Save failed')
     } finally {
       setBusy(false)
     }
   }
+
+  const name = title.trim() || 'Untitled'
+  const saveChanges = () => run(async () => {
+    if (preset) onSaved(await updatePreset(preset.id, { title: name, search, bot: preset.bot }))
+  })
+  const saveNew = () => run(async () => {
+    const created = await createPreset({ title: name, search, bot: preset?.bot ?? freshBot })
+    router.push(created.path)
+  })
+  const saveBot = (bot: BotSettings) => run(async () => {
+    if (preset) onSaved(await updatePreset(preset.id, { title: preset.title, search: preset.search, bot }))
+  })
 
   const remove = async () => {
     if (!preset) return
@@ -193,31 +197,29 @@ export default function SaveBar({ search, preset, viewer, suggestedTitle, hasThr
     }
   }
 
-  const freshBot: BotSettings = { ...DEFAULT_BOT, here: !hasThreads }
-
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0 }}>
-      {preset && <CommandChip preset={preset} />}
+      {preset && <CommandChip preset={preset} editable={canEdit} onBot={saveBot} />}
       {preset?.hidden && (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, color: 'var(--danger)' }}>
           Hidden
         </span>
       )}
       {viewer && (canSave || viewer.staff) && (
-        <div ref={ref} style={{ position: 'relative', display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6 }}>
           {canSave && preset && (
             <button onClick={toggleStar} aria-pressed={preset.starred} aria-label={preset.starred ? 'Unstar' : 'Star'} style={{ ...buttonStyle(), gap: 5 }}>
               <StarIcon on={preset.starred} />
               {preset.stars.toLocaleString()}
             </button>
           )}
-          {canEdit && (
-            <button onClick={() => setMode(mode === 'update' ? 'closed' : 'update')} style={buttonStyle(changed)}>
-              {changed ? 'Save changes' : 'Edit'}
+          {canEdit && changed && (
+            <button onClick={saveChanges} disabled={busy} style={{ ...buttonStyle(true), opacity: busy ? 0.6 : 1 }}>
+              Save changes
             </button>
           )}
           {canSave && (!preset || changed || !canEdit) && (
-            <button onClick={() => setMode(mode === 'new' ? 'closed' : 'new')} style={buttonStyle(!preset)}>
+            <button onClick={saveNew} disabled={busy} style={{ ...buttonStyle(!preset), opacity: busy ? 0.6 : 1 }}>
               {preset ? 'Save as new' : 'Save'}
             </button>
           )}
@@ -234,17 +236,7 @@ export default function SaveBar({ search, preset, viewer, suggestedTitle, hasThr
               {confirming ? 'Really delete' : 'Delete'}
             </button>
           )}
-          {error && mode === 'closed' && <span style={{ alignSelf: 'center', fontSize: 12, color: 'var(--danger)' }}>{error}</span>}
-          {mode !== 'closed' && (
-            <SaveForm
-              key={mode}
-              initialTitle={mode === 'update' && preset ? preset.title : suggestedTitle}
-              initialBot={mode === 'update' && preset ? preset.bot : preset?.bot ?? freshBot}
-              onSave={save}
-              busy={busy}
-              error={error}
-            />
-          )}
+          {error && <span style={{ alignSelf: 'center', fontSize: 12, color: 'var(--danger)' }}>{error}</span>}
         </div>
       )}
     </div>

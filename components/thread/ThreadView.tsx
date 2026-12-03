@@ -51,6 +51,7 @@ const tabLoading = () => (
 const loadPrefsEditor = () => import('./PrefsEditor')
 const loadChatsTab = () => import('./ChatsTab')
 const loadSplitsTab = () => import('./SplitsTab')
+import type { SplitEntry } from './speedFeed'
 const loadStatsTab = () => import('./StatsTab')
 const loadRankTab = () => import('./RankTab')
 
@@ -221,7 +222,7 @@ type SidebarTab = 'about' | 'chats' | 'splits' | 'rank' | 'stats' | 'replay' | '
 const SIDEBAR_TABS: { value: SidebarTab; label: string }[] = [
   { value: 'about',  label: 'About'  },
   { value: 'chats',  label: 'Chats'  },
-  { value: 'splits', label: 'Splits' },
+  { value: 'splits', label: 'Speed' },
   { value: 'rank',   label: 'Rank'   },
   { value: 'stats',  label: 'Stats'  },
   { value: 'replay', label: 'Replay' },
@@ -237,11 +238,9 @@ function isTabUsable(tab: SidebarTab, isReddit: boolean, isLoggedIn: boolean): b
   return !isReddit || !REDDIT_DISABLED_TABS.includes(tab)
 }
 
-interface RecentSplit {
-  number: string
-  split: number
-  replay?: string
-}
+type RecentSplit = SplitEntry
+
+const KEPT_SPLITS = 120
 
 interface ThreadViewProps {
   threadName: string
@@ -804,8 +803,8 @@ function SidebarPanel({
             : <ChatsTab threadName={threadName} socket={socket} isLive={isLive} viewerUUID={userUUID} viewerRoles={userRoles} validationType={threadValidationType} />}
         </Boundary>
       ) : activeTab === 'splits' ? (
-        <Boundary name="Splits">
-          <SplitsTab splits={splits} threadUUID={threadUUID} isLoggedIn={isLoggedIn} countsPerSplit={thread?.countsPerSplit} splitsPerGet={thread?.splitsPerGet} />
+        <Boundary name="Speed">
+          <SplitsTab splits={splits} threadName={threadName} isLoggedIn={isLoggedIn} viewerUUID={userUUID} socket={socket} countsPerSplit={thread?.countsPerSplit} splitsPerGet={thread?.splitsPerGet} />
         </Boundary>
       ) : activeTab === 'stats' ? (
         <Boundary name="Stats">
@@ -1725,17 +1724,14 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
     socket.on('disconnect', onDisconnect)
     const onSplit = (data: RecentSplit) => {
       if (data?.number == null || data?.split == null) return
-      setSplits(prev => [
-        { number: data.number, split: data.split, replay: data.replay },
-        ...prev,
-      ].slice(0, 55))
+      setSplits(prev => [data, ...prev].slice(0, KEPT_SPLITS))
     }
 
     const onRecentSplits = (rows: RecentSplit[]) => {
       if (!Array.isArray(rows) || !rows.length) return
       setSplits(prev => {
         const seen = new Set(prev.map(s => `${s.number}|${s.split}`))
-        return [...prev, ...rows.filter(s => !seen.has(`${s.number}|${s.split}`))].slice(0, 55)
+        return [...prev, ...rows.filter(s => !seen.has(`${s.number}|${s.split}`))].slice(0, KEPT_SPLITS)
       })
     }
 

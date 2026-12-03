@@ -22,6 +22,11 @@ const ICONS: Record<Charted, LucideIcon> = {
 
 const TITLE_MAX = 120
 
+const segment = (on: boolean): React.CSSProperties => ({
+  ...iconButton(on), display: 'inline-flex', alignItems: 'center', gap: 5, width: 'auto', padding: '0 9px',
+  fontSize: 12, fontWeight: on ? 800 : 600, whiteSpace: 'nowrap',
+})
+
 const pill = (on: boolean): React.CSSProperties => ({
   height: 28, padding: '0 10px', borderRadius: 999, cursor: 'pointer', fontSize: 12, fontWeight: on ? 800 : 600, whiteSpace: 'nowrap',
   border: `1px solid ${on ? 'var(--primary)' : 'rgb(var(--ink-rgb) / 0.12)'}`,
@@ -44,12 +49,13 @@ export default function ChartTools({ result, frame, kind, view, onChange }: {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
       {kinds.length > 1 && (
-        <div role="radiogroup" aria-label="Chart" style={{ display: 'flex', gap: 2, padding: 2, borderRadius: 9, background: 'rgb(var(--ink-rgb) / 0.05)' }}>
+        <div role="radiogroup" aria-label="Chart" style={{ display: 'flex', flexWrap: 'wrap', maxWidth: '100%', gap: 2, padding: 2, borderRadius: 9, background: 'rgb(var(--ink-rgb) / 0.05)' }}>
           {kinds.map(k => {
             const Icon = ICONS[k.value]
             return (
-              <button key={k.value} role="radio" aria-checked={kind === k.value} aria-label={k.label} title={k.label} onClick={() => set({ kind: k.value })} style={iconButton(kind === k.value)}>
-                <Icon size={16} />
+              <button key={k.value} role="radio" aria-checked={kind === k.value} onClick={() => set({ kind: k.value })} style={segment(kind === k.value)}>
+                <Icon size={15} aria-hidden />
+                {k.label}
               </button>
             )
           })}

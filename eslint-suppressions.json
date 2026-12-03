@@ -434,11 +434,6 @@
       "count": 4
     }
   },
-  "components/thread/SplitsTab.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "components/thread/StatsTab.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 3

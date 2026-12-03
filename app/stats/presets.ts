@@ -4,10 +4,14 @@ import type { CounterInfo } from '@/lib/counterUtils'
 export const BOT_ROWS = [3, 5, 10, 25] as const
 export type BotRows = (typeof BOT_ROWS)[number]
 
+export const BOT_SHOWS = ['bars', 'table', 'lines', 'area', 'donut'] as const
+export type BotShows = (typeof BOT_SHOWS)[number]
+
 export interface BotSettings {
   rows: BotRows
   open: boolean
   here: boolean
+  shows: BotShows
 }
 
 export interface SavedPreset {
@@ -33,9 +37,9 @@ export interface Viewer {
   restricted: boolean
 }
 
-export const DEFAULT_BOT: BotSettings = { rows: 5, open: false, here: true }
+export const DEFAULT_BOT: BotSettings = { rows: 5, open: false, here: true, shows: 'bars' }
 
-export const botCommand = (p: Pick<SavedPreset, 'slug' | 'id'>) => `ggbot q ${p.slug}-${p.id}`
+export const botCommand = (p: Pick<SavedPreset, 'slug' | 'id'>) => `ggbot stats ${p.slug}-${p.id}`
 
 export function presetIdFromParam(param: string): number | null {
   const value = decodeURIComponent(param || '')
