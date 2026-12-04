@@ -5,8 +5,14 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { API } from '@/lib/apiBase'
 import { lineCasing, useThemeBackground } from '@/lib/readableColor'
-import { clock } from '@/components/thread/MySpeed'
 import { niceStep, useWidth } from '@/lib/chartSize'
+
+function clock(ms: number): string {
+  const s = ms / 1000
+  if (s < 60) return s.toFixed(2)
+  const m = Math.floor(s / 60)
+  return `${m}:${(s - m * 60).toFixed(2).padStart(5, '0')}`
+}
 
 type Step = [number, number, number]
 

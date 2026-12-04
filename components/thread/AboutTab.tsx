@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useContext, useMemo } from 'react'
 import BingoAboutPanel from '@/components/bingo/BingoAboutPanel'
 import { renderLongform, hasVisibleProse } from '@/lib/markdown'
 import type { Socket } from 'socket.io-client'
@@ -8,6 +8,9 @@ import dynamic from 'next/dynamic'
 import { minXPForLevel } from '@/lib/levels'
 import { notify } from '@/lib/toast'
 import type { ActiveMacroRuntime } from '@/lib/macroRuntime'
+import { useThreadStats } from '@/lib/threadStatsStore'
+import { standardizeCountFormat } from '@/lib/postHelpers'
+import { PrefsContext } from './PrefsContext'
 
 const LatencyChartHost = dynamic(() => import('./LatencyChartHost'), { ssr: false })
 const RollVisualizerHost = dynamic(() => import('./RollVisualizerHost'), { ssr: false })
@@ -53,8 +56,20 @@ function Prose({ text }: { text: string }) {
   return <div className="md-longform" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
+function useLastCount(validationType: string): string | null {
+  const { lastCount } = useThreadStats()
+  const prefs = useContext(PrefsContext)
+  const raw = lastCount?.lastCount?.rawCount ?? lastCount?.lastCount?.countContent ?? lastCount?.lastCount?.rawText
+  if (!raw) return null
+  const text = standardizeCountFormat(raw, prefs?.pref_standardize_format ?? 'Disabled', validationType)
+  const who = lastCount?.lastCounter?.username
+  const ts = Number(lastCount?.lastCount?.timestamp)
+  return [text, who && `by ${who}`, Number.isFinite(ts) && ts > 0 && `at ${new Date(ts).toISOString()}`].filter(Boolean).join(' ')
+}
+
 function MiscInfo({ thread, children }: { thread: ThreadInfo; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false)
+  const last = useLastCount(thread.validationType)
   return (
     <div style={{ marginTop: 16 }}>
       <button
@@ -69,8 +84,7 @@ function MiscInfo({ thread, children }: { thread: ThreadInfo; children?: React.R
         <span>Info</span>
         <span style={{ fontSize: 11 }}>{open ? '▲' : '▼'}</span>
       </button>
-      {open && (
-        <div style={{ padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <div data-thread-info style={{ padding: '8px 10px', display: open ? 'flex' : 'none', flexDirection: 'column', gap: 3 }}>
           {[
             ['Auto validated', thread.autoValidated.toString()],
             ['Double counting', thread.allowDoublePosts.toString()],
@@ -78,13 +92,13 @@ function MiscInfo({ thread, children }: { thread: ThreadInfo; children?: React.R
             ['Validation type', thread.validationType],
             ['First count', thread.firstValidCount],
             ['UUID', thread.uuid],
+            ...(last ? [['Last count', last]] : []),
           ].map(([label, val]) => (
             <span key={label} style={{ fontSize: 9, color: 'var(--ink-3)', fontFamily: 'monospace' }}>
               {label}: {val}
             </span>
           ))}
-        </div>
-      )}
+      </div>
       <div style={open ? undefined : { display: 'none' }}>{children}</div>
     </div>
   )

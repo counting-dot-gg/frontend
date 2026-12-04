@@ -9,6 +9,9 @@ import { useColumns, type ColumnDef } from '@/lib/useColumns'
 import { ColumnHeader, ColumnsMenu } from '@/components/ui/ColumnHeaders'
 import { getReplayHref, type SpeedRecord } from '@/components/stats/SpeedTable'
 import { Bar, SkeletonStyles } from '@/components/Skeleton'
+import SpeedRecords from './SpeedRecords'
+import { useThreadStats } from '@/lib/threadStatsStore'
+import { dayStart, useEasternDay } from '@/lib/easternDay'
 import { groupByGet, isGet, lastFinished, type GetGroup, type Run, type SplitEntry } from './speedFeed'
 
 interface Props {
@@ -19,15 +22,25 @@ interface Props {
   socket?: Socket | null
   countsPerSplit?: number
   splitsPerGet?: number
+  loadedPosts?: () => Iterable<CountPost>
+  threadUUID?: string
+  validationType?: string
+  doubleThread?: boolean
+  userRoles?: string[]
 }
+
+interface CountPost { rawCount?: string; isValidCount?: boolean; stricken?: boolean; validCountNumber?: number; timestamp?: string; authorUUID?: string }
 
 interface Person { uuid: string; name: string; avatar?: string }
 
-interface Best { ms: number; href: string; counters: string[] }
+interface Best { ms: number; href?: string; label?: string; counters: string[]; rank?: number }
 
-interface Bests { splitRecord: Best | null; getRecord: Best | null; splitPb: Best | null; getPb: Best | null }
+interface Bests {
+  splitRecord: Best | null; getRecord: Best | null; splitPb: Best | null; getPb: Best | null; hourRecord: Best | null; hourPb: Best | null
+  splitToday: Best | null; getToday: Best | null; hourToday: Best | null
+}
 
-interface LivePost { vcn: number; at: number; author: string }
+interface LivePost { vcn: number; at: number; author: string; text?: string }
 
 const COLUMNS: ColumnDef[] = [
   { key: 'who', label: 'Counters', on: true },
@@ -90,11 +103,18 @@ function withSpacer(shown: string[], cells: ReactNode[]) {
 
 type Rgba = [number, number, number, number]
 
+let probe: CanvasRenderingContext2D | null = null
+
 function parseColor(c: string): Rgba | null {
-  const m = c.match(/rgba?\(([^)]+)\)/)
-  if (!m) return null
-  const [r, g, b, a = '1'] = m[1].split(/[\s,/]+/).filter(Boolean)
-  return [Number(r), Number(g), Number(b), Number(a)]
+  if (!c || c === 'transparent') return null
+  probe ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  if (!probe) return null
+  probe.clearRect(0, 0, 1, 1)
+  probe.fillStyle = '#000'
+  probe.fillStyle = c
+  probe.fillRect(0, 0, 1, 1)
+  const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data
+  return [r, g, b, a / 255]
 }
 
 function over(top: Rgba, under: Rgba): Rgba {
@@ -102,10 +122,33 @@ function over(top: Rgba, under: Rgba): Rgba {
   return [top[0] * a + under[0] * (1 - a), top[1] * a + under[1] * (1 - a), top[2] * a + under[2] * (1 - a), 1]
 }
 
+function mix(from: Rgba, to: Rgba, t: number): Rgba {
+  return [0, 1, 2, 3].map(i => from[i] + (to[i] - from[i]) * t) as Rgba
+}
+
+const STOP = /(?:rgba?|lab|lch|oklab|oklch|color|hsla?)\([^()]*\)|#[0-9a-f]{3,8}\b/gi
+
+function gradientAt(image: string, t: number): Rgba | null {
+  if (!image.startsWith('linear-gradient(') || /linear-gradient\((?:to |-?[\d.]+(?:deg|turn|rad))/.test(image)) return null
+  const stops = (image.match(STOP) ?? []).map(parseColor).filter((c): c is Rgba => c != null)
+  if (!stops.length) return null
+  if (stops.length === 1) return stops[0]
+  const at = Math.min(1, Math.max(0, t)) * (stops.length - 1)
+  const i = Math.min(stops.length - 2, Math.floor(at))
+  return mix(stops[i], stops[i + 1], at - i)
+}
+
 function surfaceOf(el: HTMLElement | null): string {
   const layers: Rgba[] = []
+  const mid = el ? el.getBoundingClientRect().top + Math.min(el.clientHeight, window.innerHeight) / 2 : 0
   for (let node = el; node; node = node.parentElement) {
-    const c = parseColor(getComputedStyle(node).backgroundColor)
+    const style = getComputedStyle(node)
+    if (style.backgroundImage !== 'none') {
+      const box = node.getBoundingClientRect()
+      const g = gradientAt(style.backgroundImage, (mid - box.top) / Math.max(1, box.height))
+      if (g && g[3] > 0) layers.push(g)
+    }
+    const c = parseColor(style.backgroundColor)
     if (!c || c[3] === 0) continue
     layers.push(c)
     if (c[3] >= 1) break
@@ -123,7 +166,11 @@ function useSurface() {
     find()
     const watch = new MutationObserver(find)
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-night-mode', 'style'] })
-    return () => watch.disconnect()
+    window.addEventListener('resize', find)
+    return () => {
+      watch.disconnect()
+      window.removeEventListener('resize', find)
+    }
   }, [])
   return { ref, color }
 }
@@ -144,9 +191,10 @@ function usePeople(uuids: string[]) {
   }, [])
 }
 
-async function best(threadName: string, type: 'speed' | 'splitSpeed', viewer?: string): Promise<Best | null> {
+async function best(threadName: string, type: 'speed' | 'splitSpeed', viewer?: string, from?: number): Promise<Best | null> {
   const body: Record<string, unknown> = { thread: threadName, type, limit: 1, realOnly: true }
   if (viewer) body.selectedUserUUIDs = [viewer]
+  if (from !== undefined) body.from = from
   const res = await fetch(`${API}/api/stats/speed`, {
     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   })
@@ -156,11 +204,51 @@ async function best(threadName: string, type: 'speed' | 'splitSpeed', viewer?: s
   return r ? { ms: r.time, href: getReplayHref(threadName, r), counters: r.qualifiedCounters ?? [] } : null
 }
 
+interface HourRow { uuid: string; count: number; bestDay: string }
+
+function hourBest(rows: HourRow[], who: (r: HourRow) => boolean): Best | null {
+  const top = rows.find(who)
+  if (!top) return null
+  const tied = rows.filter(r => who(r) && r.count === top.count && r.bestDay === top.bestDay).map(r => r.uuid)
+  return { ms: top.count, label: top.count.toLocaleString(), counters: tied }
+}
+
+function placed(b: Best | null, rows: HourRow[]): Best | null {
+  return b && { ...b, rank: 1 + rows.filter(r => r.count > b.ms).length }
+}
+
+async function place(threadName: string, type: 'speed' | 'splitSpeed', viewer: string): Promise<{ rank: number } | null> {
+  const res = await fetch(`${API}/api/stats/personal/speed`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ thread: threadName, counter: viewer, type, solo: false }),
+  })
+  if (!res.ok) return null
+  const d: { board?: { rank: number; uuid: string }[] } = await res.json()
+  const mine = d.board?.find(b => b.uuid === viewer)
+  return mine ? { rank: mine.rank } : null
+}
+
+function withPlace(b: Best | null, p: { rank: number } | null): Best | null {
+  return b && p ? { ...b, ...p } : b
+}
+
+async function hours(threadUUID: string | undefined, viewer?: string): Promise<{ record: Best | null; pb: Best | null }> {
+  if (!threadUUID) return { record: null, pb: null }
+  const res = await fetch(`${API}/api/stats/days`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grain: 'hour', threads: [threadUUID] }),
+  })
+  if (!res.ok) return { record: null, pb: null }
+  const rows: HourRow[] = (await res.json()).rows ?? []
+  return { record: hourBest(rows, () => true), pb: viewer ? placed(hourBest(rows, r => r.uuid === viewer), rows) : null }
+}
+
 const BESTS_REFRESH_MS = 5 * 60_000
 
-const NO_BESTS: Bests = { splitRecord: null, getRecord: null, splitPb: null, getPb: null }
+const NO_BESTS: Bests = {
+  splitRecord: null, getRecord: null, splitPb: null, getPb: null, hourRecord: null, hourPb: null,
+  splitToday: null, getToday: null, hourToday: null,
+}
 
-function useBests(threadName: string, viewer?: string) {
+function useBests(threadName: string, threadUUID: string | undefined, viewer: string | undefined, todayStart: number) {
   const [bests, setBests] = useState<Bests | null>(null)
   useEffect(() => {
     let live = true
@@ -169,13 +257,25 @@ function useBests(threadName: string, viewer?: string) {
       best(threadName, 'speed'),
       viewer ? best(threadName, 'splitSpeed', viewer) : null,
       viewer ? best(threadName, 'speed', viewer) : null,
+      hours(threadUUID, viewer).catch(() => ({ record: null, pb: null })),
+      viewer ? place(threadName, 'splitSpeed', viewer).catch(() => null) : null,
+      viewer ? place(threadName, 'speed', viewer).catch(() => null) : null,
+      viewer ? best(threadName, 'splitSpeed', viewer, todayStart) : null,
+      viewer ? best(threadName, 'speed', viewer, todayStart) : null,
     ])
-      .then(([splitRecord, getRecord, splitPb, getPb]) => { if (live) setBests({ splitRecord, getRecord, splitPb, getPb }) })
+      .then(([splitRecord, getRecord, splitPb, getPb, hour, splitPlace, getPlace, splitToday, getToday]) => {
+        if (live) {
+          setBests({
+            splitRecord, getRecord, splitPb: withPlace(splitPb, splitPlace), getPb: withPlace(getPb, getPlace), hourRecord: hour.record, hourPb: hour.pb,
+            splitToday, getToday, hourToday: null,
+          })
+        }
+      })
       .catch(() => { if (live) setBests(b => b ?? NO_BESTS) })
     load()
     const id = setInterval(load, BESTS_REFRESH_MS)
     return () => { live = false; clearInterval(id) }
-  }, [threadName, viewer])
+  }, [threadName, threadUUID, viewer, todayStart])
   return bests
 }
 
@@ -193,8 +293,21 @@ function quicker(saved: Best | null, seen: Best | null) {
   return seen && (!saved || seen.ms < saved.ms) ? seen : saved
 }
 
-function withLiveBests(saved: Bests, splits: SplitEntry[], viewer?: string): Bests {
+interface DailyEntry { counter?: { uuid?: string }; hour?: number; bestHour?: number }
+
+function hourToday(daily: DailyEntry[], viewer?: string): Best | null {
+  const mine = viewer ? daily.find(e => e.counter?.uuid === viewer) : undefined
+  const n = Math.max(mine?.hour ?? 0, mine?.bestHour ?? 0)
+  return n > 0 && viewer ? { ms: n, label: n.toLocaleString(), counters: [viewer] } : null
+}
+
+function withLiveBests(saved: Bests, splits: SplitEntry[], viewer: string | undefined, todayStart: number, daily: DailyEntry[]): Bests {
+  const today = splits.filter(e => (e.at ?? 0) >= todayStart)
   return {
+    ...saved,
+    splitToday: viewer ? quicker(saved.splitToday, fastest(today, false, viewer)) : null,
+    getToday: viewer ? quicker(saved.getToday, fastest(today, true, viewer)) : null,
+    hourToday: hourToday(daily, viewer),
     splitRecord: quicker(saved.splitRecord, fastest(splits, false)),
     getRecord: quicker(saved.getRecord, fastest(splits, true)),
     splitPb: viewer ? quicker(saved.splitPb, fastest(splits, false, viewer)) : saved.splitPb,
@@ -202,17 +315,21 @@ function withLiveBests(saved: Bests, splits: SplitEntry[], viewer?: string): Bes
   }
 }
 
-function useLive(socket: Socket | null | undefined, since: number | null) {
-  const [posts, setPosts] = useState<LivePost[]>([])
+function asLive(p: CountPost | undefined): LivePost | null {
+  if (!p?.isValidCount || p.stricken || p.validCountNumber == null || !p.authorUUID) return null
+  const at = Number(p.timestamp)
+  return Number.isFinite(at) ? { vcn: p.validCountNumber, at, author: p.authorUUID, text: p.rawCount || undefined } : null
+}
+
+function useLive(socket: Socket | null | undefined, since: number | null, loadedPosts?: () => Iterable<CountPost>) {
+  const [posts, setPosts] = useState<LivePost[]>(() =>
+    [...(loadedPosts?.() ?? [])].map(asLive).filter((p): p is LivePost => p != null).sort((a, b) => a.vcn - b.vcn))
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!socket) return
-    const onPost = (data: { post?: { isValidCount?: boolean; validCountNumber?: number; timestamp?: string; authorUUID?: string } }) => {
-      const p = data?.post
-      if (!p?.isValidCount || p.validCountNumber == null || !p.authorUUID) return
-      const at = Number(p.timestamp)
-      if (!Number.isFinite(at)) return
-      setPosts(prev => [...prev.slice(-400), { vcn: p.validCountNumber!, at, author: p.authorUUID! }])
+    const onPost = (data: { post?: CountPost }) => {
+      const p = asLive(data?.post)
+      if (p) setPosts(prev => [...prev.filter(q => q.vcn !== p.vcn).slice(-400), p])
     }
     socket.on('post', onPost)
     return () => { socket.off('post', onPost) }
@@ -225,19 +342,19 @@ function useLive(socket: Socket | null | undefined, since: number | null) {
     const id = setInterval(() => setNow(Date.now()), TICK_MS)
     return () => clearInterval(id)
   }, [active])
-  if (!active || !latest) return null
+  if (!latest) return null
   const counts = new Map<string, number>()
   for (const p of recent) counts.set(p.author, (counts.get(p.author) ?? 0) + 1)
   const top = Math.max(0, ...counts.values())
   const who = [...counts.entries()].filter(([, c]) => c * 4 >= top).sort((a, b) => b[1] - a[1]).map(([u]) => u)
-  return { vcn: latest.vcn, now, who }
+  return { vcn: latest.vcn, text: latest.text ?? String(latest.vcn), now: active ? Math.max(now, latest.at) : latest.at, who, active }
 }
 
-function Faces({ who, surface }: { who: Person[]; surface: string }) {
-  const shown = who.slice(0, 4)
+function Faces({ who, surface, max = 4 }: { who: Person[]; surface: string; max?: number }) {
+  const shown = who.slice(0, max)
   const more = who.length - shown.length
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', flex: 'none' }}>
       {shown.map((p, i) => (
         // eslint-disable-next-line @next/next/no-img-element
         <img
@@ -330,7 +447,7 @@ function Line({ r, shown, ctx, open, onToggle }: { r: Row; shown: string[]; ctx:
 }
 
 function Progress({ counts, of, ahead }: { counts: number; of: number; ahead: boolean | null }) {
-  const color = ahead == null ? 'var(--thread-muted)' : ahead ? 'var(--success)' : 'var(--danger)'
+  const color = ahead ? 'var(--success)' : 'var(--thread-muted)'
   return (
     <div style={{ padding: `0 ${PAD}px 6px ${PAD + 12}px`, borderBottom: '1px solid var(--thread-line)' }}>
       <div style={{ position: 'relative', height: 3, background: 'var(--thread-line)', borderRadius: 2 }}>
@@ -340,33 +457,57 @@ function Progress({ counts, of, ahead }: { counts: number; of: number; ahead: bo
   )
 }
 
-function BestCell({ b, people, surface }: { b: Best | null; people?: (u: string) => Person; surface: string }) {
+function BestCell({ b, people, surface, color = 'var(--thread-ink)' }: { b: Best | null; people?: (u: string) => Person; surface: string; color?: string }) {
   if (!b) return <span style={{ ...mono, fontSize: 13, color: 'var(--thread-muted)' }}>—</span>
   return (
-    <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-      <Link href={b.href} style={{ ...mono, fontSize: 13, fontWeight: 800, color: 'var(--thread-ink)', ...LINK }}>{secs(b.ms)}</Link>
-      {people && <Faces who={b.counters.map(people)} surface={surface} />}
+    <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden' }}>
+      {b.href
+        ? <Link href={b.href} style={{ ...mono, fontSize: 13, fontWeight: 800, color, ...LINK }}>{b.label ?? secs(b.ms)}</Link>
+        : <span style={{ ...mono, fontSize: 13, fontWeight: 800, color }}>{b.label ?? secs(b.ms)}</span>}
+      {b.rank != null && (
+        <span style={{ ...mono, fontSize: 11, fontWeight: 700, color: 'var(--thread-muted)', whiteSpace: 'nowrap' }}>
+          #{b.rank}
+        </span>
+      )}
+      {people && <Faces who={b.counters.map(people)} surface={surface} max={3} />}
     </span>
   )
 }
 
-function BestSlot({ b, loading, people, surface }: { b: Best | null; loading: boolean; people?: (u: string) => Person; surface: string }) {
-  return loading ? <Bar w={56} h={14} /> : <BestCell b={b} people={people} surface={surface} />
+function BestSlot({ b, loading, people, surface, color }: { b: Best | null; loading: boolean; people?: (u: string) => Person; surface: string; color?: string }) {
+  return loading ? <Bar w={56} h={14} /> : <BestCell b={b} people={people} surface={surface} color={color} />
 }
 
-function BestsBlock({ bests, loading, people, surface }: { bests: Bests; loading: boolean; people: (u: string) => Person; surface: string }) {
+function matchesPb(today: Best | null, pb: Best | null, higherIsBetter: boolean) {
+  if (!today || !pb) return false
+  return higherIsBetter ? today.ms >= pb.ms : today.ms <= pb.ms
+}
+
+const LABEL: CSSProperties = { fontSize: 12, fontWeight: 700, color: 'var(--thread-ink)' }
+const HEADING: CSSProperties = { fontSize: 11, color: 'var(--thread-muted)' }
+
+function BestsBlock({ bests, loading, people, surface, withToday }: { bests: Bests; loading: boolean; people: (u: string) => Person; surface: string; withToday: boolean }) {
+  const rows: [string, Best | null, Best | null, Best | null, boolean][] = [
+    ['Split', bests.splitToday, bests.splitPb, bests.splitRecord, false],
+    ['Get', bests.getToday, bests.getPb, bests.getRecord, false],
+    ['Hour', bests.hourToday, bests.hourPb, bests.hourRecord, true],
+  ]
+  const columns = withToday ? '44px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr)' : '44px minmax(0, 1fr) minmax(0, 1.5fr)'
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '56px 1fr 1fr', alignItems: 'center', gap: '4px 8px', padding: `0 ${PAD}px 8px`, borderBottom: '1px solid var(--thread-line)' }}>
-      <span />
-      <span style={{ fontSize: 11, color: 'var(--thread-muted)' }}>Split</span>
-      <span style={{ fontSize: 11, color: 'var(--thread-muted)' }}>Get</span>
+    <div style={{ display: 'grid', gridTemplateColumns: columns, alignItems: 'center', gap: '4px 10px', padding: `0 ${PAD}px 8px`, borderBottom: '1px solid var(--thread-line)' }}>
       {loading && <SkeletonStyles />}
-      <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--thread-ink)' }}>PB</span>
-      <BestSlot b={bests.splitPb} loading={loading} surface={surface} />
-      <BestSlot b={bests.getPb} loading={loading} surface={surface} />
-      <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--gold)' }}>WR</span>
-      <BestSlot b={bests.splitRecord} loading={loading} people={people} surface={surface} />
-      <BestSlot b={bests.getRecord} loading={loading} people={people} surface={surface} />
+      <span />
+      {withToday && <span style={HEADING}>Today</span>}
+      <span style={HEADING}>PB</span>
+      <span style={HEADING}>WR</span>
+      {rows.map(([label, today, pb, wr, higher]) => (
+        <Fragment key={label}>
+          <span style={LABEL}>{label}</span>
+          {withToday && <BestSlot b={today} loading={loading} surface={surface} color={matchesPb(today, pb, higher) ? 'var(--success)' : undefined} />}
+          <BestSlot b={pb} loading={loading} surface={surface} />
+          <BestSlot b={wr} loading={loading} people={people} surface={surface} />
+        </Fragment>
+      ))}
     </div>
   )
 }
@@ -378,23 +519,31 @@ function nextGetNumber(groups: GetGroup[], perGet: number) {
   return String(Number(last) + (step > 0 ? step : perGet))
 }
 
-export default function SplitsTab({ splits, threadName, isLoggedIn = false, viewerUUID, socket, countsPerSplit = 100, splitsPerGet = 10 }: Props) {
+export default function SplitsTab({ splits, threadName, isLoggedIn = false, viewerUUID, socket, countsPerSplit = 100, splitsPerGet = 10, loadedPosts, threadUUID, validationType, doubleThread, userRoles }: Props) {
   const { ref, color: surface } = useSurface()
   const cols = useColumns('speed-live', COLUMNS, isLoggedIn)
   const shown = cols.shown
-  const savedBests = useBests(threadName, isLoggedIn ? viewerUUID : undefined)
+  const day = useEasternDay()
+  const todayStart = useMemo(() => dayStart(day), [day])
+  const { dailyHOC } = useThreadStats()
+  const savedBests = useBests(threadName, threadUUID, isLoggedIn ? viewerUUID : undefined, todayStart)
   const loading = savedBests == null
-  const bests = useMemo(() => withLiveBests(savedBests ?? NO_BESTS, splits, isLoggedIn ? viewerUUID : undefined), [savedBests, splits, isLoggedIn, viewerUUID])
+  const bests = useMemo(
+    () => withLiveBests(savedBests ?? NO_BESTS, splits, isLoggedIn ? viewerUUID : undefined, todayStart, dailyHOC),
+    [savedBests, splits, isLoggedIn, viewerUUID, todayStart, dailyHOC],
+  )
   const groups = useMemo(() => groupByGet(splits, countsPerSplit, splitsPerGet), [splits, countsPerSplit, splitsPerGet])
   const finished = lastFinished(splits)
-  const live = useLive(socket, finished?.validCountNumber ?? null)
-  const [opened, setOpened] = useState<number | null>(null)
+  const live = useLive(socket, finished?.validCountNumber ?? null, loadedPosts)
+  const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map())
+  const isOpen = (key: string, byDefault: boolean) => opened.get(key) ?? byDefault
+  const toggle = (key: string, byDefault: boolean) => setOpened(m => new Map(m).set(key, !isOpen(key, byDefault)))
   const [scrolled, setScrolled] = useState(false)
 
   const uuids = useMemo(() => {
     const all = new Set<string>()
     for (const s of splits) for (const u of s.counters ?? []) all.add(u)
-    for (const b of [bests.splitRecord, bests.getRecord]) for (const u of b?.counters ?? []) all.add(u)
+    for (const b of [bests.splitRecord, bests.getRecord, bests.hourRecord]) for (const u of b?.counters ?? []) all.add(u)
     for (const u of live?.who ?? []) all.add(u)
     return [...all].sort()
   }, [splits, bests, live?.who])
@@ -412,21 +561,26 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
   const getCounts = current.splits.length * countsPerSplit + liveCounts
   const getMs = doneMs + liveMs
   const getProjected = getCounts > countsPerSplit / 2 ? (getMs / getCounts) * perGet : null
+  const currentNumber = nextGetNumber(groups, perGet)
+  const currentOpen = isOpen(currentNumber, true)
   const viewerIn = !!viewerUUID && (live?.who.includes(viewerUUID) ?? false)
+
+  const records = <SpeedRecords threadName={threadName} validationType={validationType} doubleThread={doubleThread} userRoles={userRoles} viewerUUID={isLoggedIn ? viewerUUID : undefined} />
 
   if (!splits.length) {
     return (
       <div ref={ref} style={{ flex: 1, overflowY: 'auto', padding: '10px 0' }}>
-        <BestsBlock bests={bests} loading={loading} people={people} surface={surface} />
+        <BestsBlock bests={bests} loading={loading} people={people} surface={surface} withToday={isLoggedIn && !!viewerUUID} />
         <div style={{ padding: `12px ${PAD}px`, fontSize: 12, color: 'var(--thread-muted)' }}>No splits yet</div>
+        {records}
       </div>
     )
   }
 
   return (
     <div ref={ref} style={{ flex: 1, overflowY: 'auto', padding: '10px 0' }}>
-      <BestsBlock bests={bests} loading={loading} people={people} surface={surface} />
-      <div style={{ overflowX: 'auto' }} onScroll={e => setScrolled(e.currentTarget.scrollLeft > 0)}>
+      <BestsBlock bests={bests} loading={loading} people={people} surface={surface} withToday={isLoggedIn && !!viewerUUID} />
+      <div style={{ overflowX: 'auto', background: surface }} onScroll={e => setScrolled(e.currentTarget.scrollLeft > 0)}>
         <div style={{ width: 'max-content', minWidth: '100%' }}>
           <div style={{ display: 'grid', gridTemplateColumns: template(shown), alignItems: 'center', columnGap: GAP, padding: `8px ${PAD}px 4px 0`, fontSize: 11, color: 'var(--thread-muted)', borderBottom: '1px solid var(--thread-line)' }}>
             <span style={{ position: 'sticky', left: 0, zIndex: 1, background: ctx.pin, paddingLeft: PAD }}>Count</span>
@@ -445,36 +599,37 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
             <ColumnsMenu columns={cols.all} onToggle={cols.setOn} />
           </div>
           {(live || current.splits.length > 0) && <Line
-            r={{ ...toRow({ number: nextGetNumber(groups, perGet), ms: getMs, counts: getCounts, counters: [], prev: null }, true), live: !!live, projected: getProjected, you: viewerIn || current.splits.some(s => !!viewerUUID && s.counters.includes(viewerUUID)) }}
+            r={{ ...toRow({ number: currentNumber, ms: getMs, counts: getCounts, counters: [], prev: null }, true), live: !!live?.active, projected: getProjected, you: viewerIn || current.splits.some(s => !!viewerUUID && s.counters.includes(viewerUUID)) }}
             shown={shown}
             ctx={ctx}
-            open
+            open={currentOpen}
+            onToggle={() => toggle(currentNumber, true)}
           />}
-          {live && finished?.validCountNumber != null && (
+          {currentOpen && live && finished?.validCountNumber != null && (
             <>
               <Line
-                r={{ ...toRow({ number: String(live.vcn), ms: liveMs, counts: liveCounts, counters: live.who, prev: null }, false), live: true, projected: splitProjected, you: viewerIn }}
+                r={{ ...toRow({ number: live.text, ms: liveMs, counts: liveCounts, counters: live.who, prev: null }, false), live: true, projected: splitProjected, you: viewerIn }}
                 shown={shown}
                 ctx={ctx}
               />
               <Progress counts={liveCounts} of={countsPerSplit} ahead={splitProjected == null || bests.splitPb == null ? null : splitProjected < bests.splitPb.ms} />
             </>
           )}
-          {current.splits.map((s, i) => <Line key={`c${i}-${s.number}`} r={toRow(s, false)} shown={shown} ctx={ctx} />)}
+          {currentOpen && current.splits.map((s, i) => <Line key={`c${i}-${s.number}`} r={toRow(s, false)} shown={shown} ctx={ctx} />)}
           {older.map((g, i) => {
-            const open = opened === i
             const head = g.head!
+            const open = isOpen(head.number, false)
             const whoAll = [...new Set(g.splits.flatMap(s => s.counters))]
             return (
               <Fragment key={`g${i}-${head.number}`}>
-                <Line r={{ ...toRow({ ...head, counters: open ? [] : head.counters.length ? head.counters : whoAll }, true), you: !!viewerUUID && (head.counters.includes(viewerUUID) || whoAll.includes(viewerUUID)) }} shown={shown} ctx={ctx} open={open} onToggle={() => setOpened(open ? null : i)} />
+                <Line r={{ ...toRow({ ...head, counters: open ? [] : head.counters.length ? head.counters : whoAll }, true), you: !!viewerUUID && (head.counters.includes(viewerUUID) || whoAll.includes(viewerUUID)) }} shown={shown} ctx={ctx} open={open} onToggle={() => toggle(head.number, false)} />
                 {open && g.splits.map((s, j) => <Line key={`g${i}s${j}-${s.number}`} r={toRow(s, false)} shown={shown} ctx={ctx} />)}
               </Fragment>
             )
           })}
         </div>
       </div>
+      {records}
     </div>
   )
 }
-

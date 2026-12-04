@@ -223,8 +223,8 @@ const SIDEBAR_TABS: { value: SidebarTab; label: string }[] = [
   { value: 'about',  label: 'About'  },
   { value: 'chats',  label: 'Chats'  },
   { value: 'splits', label: 'Speed' },
-  { value: 'rank',   label: 'Rank'   },
   { value: 'stats',  label: 'Stats'  },
+  { value: 'rank',   label: 'Rank'   },
   { value: 'replay', label: 'Replay' },
   { value: 'prefs',  label: 'Prefs'  },
 ]
@@ -292,7 +292,25 @@ export interface LastCountInfo {
 export interface DailyHOCEntry {
   counter: CounterInfo
   counts: number
+  gets?: number
+  assists?: number
+  palindromes?: number
+  repdigits?: number
+  hourAt?: number
+  hour?: number
+  bestHour?: number
 }
+
+const HOUR_MS = 3_600_000
+
+function withHour(e: DailyHOCEntry, at: number): DailyHOCEntry {
+  if (!Number.isFinite(at)) return e
+  const hourAt = at - (at % HOUR_MS)
+  if (hourAt === e.hourAt) return { ...e, hour: (e.hour ?? 0) + 1 }
+  return { ...e, hourAt, hour: 1, bestHour: Math.max(e.bestHour ?? 0, e.hour ?? 0) }
+}
+
+type DailyHits = { counter?: string } & Partial<Record<'gets' | 'assists' | 'palindromes' | 'repdigits', number>>
 
 function toPostRows(posts: any[], counters: any[], threadName?: string): PostRow[] {
   const counterMap = buildCounterMap<any>(counters)
@@ -683,9 +701,10 @@ function SidebarPanel({
   threadTitle, threadName, status, statusColor, watcherCount, activeTab, onTabChange,
   threadUUID, threadEnabled, socket, isLive, thread, userUUID, userUsername, userXP, userRoles, isLoggedIn, splits,
   onMacroRuntimeChange, isReddit, redditAbout, redditLag, redditLatency, redditStatus, redditUsername, redditAccess,
-  threadValidationType, regional,
+  threadValidationType, regional, loadedPosts,
 }: {
   regional: Regional
+  loadedPosts?: () => Iterable<PostRow>
   redditAccess?: string
   onMacroRuntimeChange?: (runtime: ActiveMacroRuntime | null) => void
   isReddit?: boolean
@@ -804,21 +823,13 @@ function SidebarPanel({
         </Boundary>
       ) : activeTab === 'splits' ? (
         <Boundary name="Speed">
-          <SplitsTab splits={splits} threadName={threadName} isLoggedIn={isLoggedIn} viewerUUID={userUUID} socket={socket} countsPerSplit={thread?.countsPerSplit} splitsPerGet={thread?.splitsPerGet} />
+          <SplitsTab splits={splits} threadName={threadName} isLoggedIn={isLoggedIn} viewerUUID={userUUID} socket={socket} countsPerSplit={thread?.countsPerSplit} splitsPerGet={thread?.splitsPerGet} loadedPosts={loadedPosts} threadUUID={threadUUID} validationType={threadValidationType} doubleThread={!!thread?.allowDoublePosts} userRoles={userRoles} />
         </Boundary>
       ) : activeTab === 'stats' ? (
         <Boundary name="Stats">
           {isReddit
             ? <RedditStatsTab />
-            : <StatsTab
-                validationType={threadValidationType}
-                threadName={threadName}
-                threadUUID={threadUUID}
-                doubleThread={!!thread?.allowDoublePosts}
-                socket={socket}
-                userRoles={userRoles}
-                viewerUUID={userUUID}
-              />}
+            : <StatsTab threadUUID={threadUUID} viewerUUID={userUUID} />}
         </Boundary>
       ) : activeTab === 'rank' ? (
         <div style={{ flex: 1, overflowY: 'auto' }}>
@@ -1319,6 +1330,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
     postCacheRef.current.delete(uuid)
   }, [])
 
+  const loadedPosts = useCallback(() => postCacheRef.current.values(), [])
   const getCachedPost = useCallback((uuid: string) => postCacheRef.current.get(uuid), [])
 
   const redditHost = useMemo(
@@ -1564,9 +1576,10 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
         })
         threadStats.setDailyHOC(prev => {
           const i = prev.findIndex(e => e.counter?.uuid === lc.uuid)
-          if (i === -1) return [...prev, { counter: lc as CounterInfo, counts: 1 }]
+          const at = Number(data.post.timestamp)
+          if (i === -1) return [...prev, withHour({ counter: lc as CounterInfo, counts: 1 }, at)]
           const next = prev.slice()
-          next[i] = { ...next[i], counts: next[i].counts + 1 }
+          next[i] = withHour({ ...next[i], counter: lc as CounterInfo, counts: next[i].counts + 1 }, at)
           return next
         })
       }
@@ -1707,6 +1720,21 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
       threadStats.setDailyHOC(board ? Object.values(board) : [])
     }
 
+    const onDailyHits = (data: DailyHits) => {
+      const uuid = data?.counter
+      if (!uuid) return
+      threadStats.setDailyHOC(prev => {
+        const i = prev.findIndex(e => e.counter?.uuid === uuid)
+        const base: DailyHOCEntry = i === -1 ? { counter: { uuid } as CounterInfo, counts: 0 } : prev[i]
+        const entry = { ...base }
+        for (const k of ['gets', 'assists', 'palindromes', 'repdigits'] as const) entry[k] = (base[k] ?? 0) + (data[k] ?? 0)
+        if (i === -1) return [...prev, entry]
+        const next = prev.slice()
+        next[i] = entry
+        return next
+      })
+    }
+
     const onThreadUpdate = (data: { threadInfo?: ThreadInfo }) => {
       const next = data?.threadInfo
       if (!next?.uuid) return
@@ -1742,6 +1770,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
     socket.on('updateReaction', onUpdateReaction)
     socket.on('lastCount', onLastCount)
     socket.on('dailyHOC', onDailyHOC)
+    socket.on('dailyHits', onDailyHits)
     socket.on('split', onSplit)
     socket.on('recent_splits', onRecentSplits)
     socket.on('thread_update', onThreadUpdate)
@@ -1768,6 +1797,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
       socket.off('postBans', onPostBans)
       socket.off('lastCount', onLastCount)
       socket.off('dailyHOC', onDailyHOC)
+      socket.off('dailyHits', onDailyHits)
       socket.off('split', onSplit)
       socket.off('recent_splits', onRecentSplits)
     }
@@ -2045,6 +2075,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
 
         <div className="thread-right" style={sidebarWash}>
           {!narrow && <SidebarPanel
+            loadedPosts={loadedPosts}
             threadValidationType={thread?.validationType}
             threadTitle={threadTitle}
             threadName={threadName}
@@ -2078,6 +2109,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
 
         <div className={`thread-sidebar-tab${activeTab === 'sidebar' ? ' active' : ''}`}>
           {narrow && <SidebarPanel
+            loadedPosts={loadedPosts}
             threadValidationType={thread?.validationType}
             threadTitle={threadTitle}
             threadName={threadName}

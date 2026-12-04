@@ -434,11 +434,6 @@
       "count": 4
     }
   },
-  "components/thread/StatsTab.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 3
-    }
-  },
   "components/thread/SubmitBox.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1

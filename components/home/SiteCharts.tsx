@@ -138,12 +138,42 @@ function BarChart({ rows, period }: { rows: [string, number][]; period: SitePeri
   )
 }
 
-export default function SiteCharts({ period }: { period: SitePeriod }) {
+export interface LiveToday {
+  total: number
+  trail: [number, number][]
+  now: number
+}
+
+function withLive(d: PaceData, live: LiveToday | undefined): PaceData {
+  if (!live) return d
+  const now = Math.min(d.minutes, Math.max(d.now, Math.floor(live.now)))
+  const last = d.today.length ? d.today[d.today.length - 1] : null
+  const known = last?.[1] ?? 0
+  if (live.total <= known) return { ...d, now }
+  const after = last?.[0] ?? -1
+  const extra: [number, number][] = []
+  let remaining = live.total
+  for (let i = live.trail.length - 1; i >= 0 && remaining > known; i--) {
+    const [m, n] = live.trail[i]
+    const minute = Math.min(now, Math.max(after, Math.floor(m)))
+    extra.unshift([minute, remaining])
+    remaining -= n
+  }
+  if (remaining > known) extra.unshift([extra[0]?.[0] ?? now, remaining])
+  const today = [...d.today]
+  for (const [m, c] of extra) {
+    if (today.length && today[today.length - 1][0] === m) today[today.length - 1] = [m, c]
+    else today.push([m, c])
+  }
+  return { ...d, today, now }
+}
+
+export default function SiteCharts({ period, live }: { period: SitePeriod; live?: LiveToday }) {
   const d = useSite(period)
   return (
     <div style={{ ...SCOPE, margin: '4px 0 14px' }}>
       {period === 'today'
-        ? <PaceChart d={d && 'usual' in d ? d : null} color={TODAY} bg={CARD_RGB} />
+        ? <PaceChart d={d && 'usual' in d ? withLive(d, live) : null} color={TODAY} bg={CARD_RGB} />
         : d && 'rows' in d
           ? (d.rows.length ? <BarChart rows={d.rows} period={period} /> : null)
           : <div style={{ height: 170 }} />}
