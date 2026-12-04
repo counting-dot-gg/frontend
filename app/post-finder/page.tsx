@@ -1,5 +1,4 @@
 import type { Metadata } from 'next'
-import { getSession } from '@/lib/session'
 import PostFinderClient, { type FinderThread } from './PostFinderClient'
 
 const API = process.env.API_HOST || process.env.NEXT_PUBLIC_API_HOST || 'http://localhost:3001'
@@ -19,9 +18,19 @@ async function getThreads(): Promise<FinderThread[]> {
   }
 }
 
-export default async function PostFinderPage() {
-  const [threads, session] = await Promise.all([getThreads(), getSession()])
-  const roles = session?.counter?.roles ?? []
-  const canSearchComments = roles.includes('admin') || roles.includes('mod')
-  return <PostFinderClient threads={threads} canSearchComments={canSearchComments} />
+function toQueryString(params: Record<string, string | string[] | undefined>): string {
+  const qs = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) {
+    if (typeof v === 'string') qs.set(k, v)
+  }
+  return qs.toString()
+}
+
+export default async function PostFinderPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const [threads, params] = await Promise.all([getThreads(), searchParams])
+  return <PostFinderClient threads={threads} initialQuery={toQueryString(params)} />
 }

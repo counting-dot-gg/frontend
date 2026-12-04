@@ -43,6 +43,7 @@ export const getSessionResult = cache(async (): Promise<SessionResult> => {
       pref_discord_pings:              u.pref_discord_pings,
       pref_load_from_bottom:           u.pref_load_from_bottom,
       pref_chat_default:               u.pref_chat_default,
+      pref_query_boards:               u.pref_query_boards,
       pref_milestones:                 u.pref_milestones,
       pref_strike_color:               u.pref_strike_color,
       pref_submit_shortcut:            u.pref_submit_shortcut,

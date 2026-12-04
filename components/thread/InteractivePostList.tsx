@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { getSocket } from '@/lib/socket'
 import ReactionPickerOverlay from './ReactionPickerOverlay'
+import { attachReactionTooltips } from './reactionTooltip'
+import { attachLiveQueries } from './liveQuery'
 import {
   buildRowHTML,
   setRowInteractive,
@@ -78,6 +80,11 @@ export default function InteractivePostList({
       }
     }
     ol.addEventListener('click', handleClick)
+    const detachTooltips = attachReactionTooltips(ol, {
+      post: uuid => cacheRef.current.get(uuid),
+      rows: () => cacheRef.current.values(),
+    })
+    const detachLiveQueries = attachLiveQueries(ol)
 
     const rerender = (uuid: string, next: PostRow) => {
       cacheRef.current.set(uuid, next)
@@ -112,6 +119,8 @@ export default function InteractivePostList({
 
     return () => {
       ol.removeEventListener('click', handleClick)
+      detachTooltips()
+      detachLiveQueries()
       socket.off('updateReaction', onUpdateReaction)
       socket.off('deleteComment', onDeleteComment)
     }

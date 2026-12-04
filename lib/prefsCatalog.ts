@@ -78,6 +78,14 @@ export const PREF_CATALOG: PrefDef[] = [
     threadScoped: false,
   },
   {
+    key: 'pref_query_boards',
+    label: 'ggbot boards',
+    kind: 'select',
+    options: ['Auto', 'Expanded', 'Compact'],
+    optionLabels: { Auto: 'Auto', Expanded: 'Expanded', Compact: 'One line' },
+    threadScoped: false,
+  },
+  {
     key: 'pref_milestones',
     label: 'Milestones',
     hint: 'The one-line notices for levels, ranks, PBs and records, and their tab in chat.',

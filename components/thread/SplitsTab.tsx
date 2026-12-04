@@ -1,456 +1,652 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import Link from 'next/link'
-import {
-  subscribePace, setPaceTarget,
-  setPaceRunning,
-  getPaceRunning,
-  setPaceCounts, getPaceCounts,
-  getPaceTarget, formatDelta,
-  setTargetSplitMs, getTargetSplitMs,
-  type PaceState, type PaceTarget,
-} from '@/lib/paceClock'
-import { scaleY, Y_TICKS, formatClock } from '@/lib/paceScale'
-import { usePrefs } from './PrefsContext'
+import type { Socket } from 'socket.io-client'
+import { API } from '@/lib/apiBase'
+import { ensureCounters, lookupCounter } from '@/lib/counterDirectory'
+import { useColumns, type ColumnDef } from '@/lib/useColumns'
+import { ColumnHeader, ColumnsMenu } from '@/components/ui/ColumnHeaders'
+import { getReplayHref, type SpeedRecord } from '@/components/stats/SpeedTable'
+import { Bar, SkeletonStyles } from '@/components/Skeleton'
+import SpeedRecords from './SpeedRecords'
+import WideTabs from './WideTabs'
+import { secs } from '@/lib/speedTime'
+import { useThreadStats } from '@/lib/threadStatsStore'
+import { dayStart, useEasternDay } from '@/lib/easternDay'
+import { groupByGet, isGet, lastFinished, type GetGroup, type Run, type SplitEntry } from './speedFeed'
 
-interface Split {
-  number: string
-  split: number
-  replay?: string
-}
-
-function fancyTime(ms: number): string {
-  const hours = Math.floor(ms / 3_600_000)
-  ms %= 3_600_000
-  const minutes = Math.floor(ms / 60_000)
-  ms %= 60_000
-  const seconds = Math.floor(ms / 1_000)
-  const millis = (ms % 1_000).toString().padStart(3, '0')
-  const hStr = hours > 0 ? `${hours}:` : ''
-  const mStr = hours > 0 ? String(minutes).padStart(2, '0') + ':' : minutes > 0 ? `${minutes}:` : ''
-  const sStr = (hours > 0 || minutes > 0) ? String(seconds).padStart(2, '0') : String(seconds)
-  return `${hStr}${mStr}${sStr}.${millis}`
-}
-
-function countsPerSecond(s: Split, countsPerSplit: number, splitsPerGet: number): string {
-  const isGet = s.number.endsWith(' (Get)') || s.number.endsWith(' (K)')
-  const counts = isGet ? countsPerSplit * splitsPerGet : countsPerSplit
-  if (!(s.split > 0) || !(counts > 0)) return ''
-  const cps = counts / (s.split / 1000)
-  return cps < 0.01 ? '–' : cps.toFixed(2)
-}
-
-interface SplitsTabProps {
-  splits: Split[]
+interface Props {
+  splits: SplitEntry[]
+  threadName: string
+  isLoggedIn?: boolean
+  viewerUUID?: string
+  socket?: Socket | null
   countsPerSplit?: number
   splitsPerGet?: number
+  loadedPosts?: () => Iterable<CountPost>
   threadUUID?: string
-  isLoggedIn?: boolean
+  validationType?: string
+  doubleThread?: boolean
+  userRoles?: string[]
 }
 
+interface CountPost { rawCount?: string; isValidCount?: boolean; stricken?: boolean; validCountNumber?: number; timestamp?: string; authorUUID?: string }
 
-function PaceClock({ threadUUID, isLoggedIn }: {
-  threadUUID?: string
-  isLoggedIn?: boolean
-}) {
-  const prefs = usePrefs()
-  const [pace, setPace] = useState<PaceState | null>(null)
-  const [target, setTarget] = useState<PaceTarget>(
-    prefs.pref_pace_mode === 'Get' ? 'get'
-      : prefs.pref_pace_mode === 'Counts' ? 'counts'
-      : prefs.pref_pace_mode === 'Split' ? 'split'
-      : getPaceTarget(),
-  )
-  const [runCounts, setRunCounts] = useState<number>(getPaceCounts())
-  const [targetMs, setTargetMs] = useState<number | null>(
-    getTargetSplitMs() ?? (Number(prefs.pref_pace_target_ms) > 0 ? Number(prefs.pref_pace_target_ms) : null),
-  )
-  const [running, setRunning] = useState<boolean>(getPaceRunning())
+interface Person { uuid: string; name: string; avatar?: string }
 
-  useEffect(() => subscribePace(setPace), [])
+interface Best { ms: number; href?: string; label?: string; counters: string[]; rank?: number }
 
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => { if (saveTimer.current) clearTimeout(saveTimer.current) }, [])
-
-  const persist = useCallback((patch: Record<string, unknown>) => {
-    if (!threadUUID || !isLoggedIn) return
-    if (saveTimer.current) clearTimeout(saveTimer.current)
-    saveTimer.current = setTimeout(() => {
-      fetch('/api/user/threadPacePrefs', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ threadUUID, ...patch }),
-      }).catch(() => {})
-    }, 600)
-  }, [threadUUID, isLoggedIn])
-
-  const label = formatDelta(pace?.delta ?? null)
-  const delta = pace?.delta ?? null
-  const color = delta == null
-    ? 'var(--thread-muted)'
-    : delta > 0 ? 'var(--success)' : 'var(--danger)'
-  const colorOpacity = delta != null && Math.abs(delta) < 1 ? 0.65 : 1
-
-  return (
-    <div style={{ padding: '6px 0 16px', textAlign: 'center' }}>
-      <div style={{
-        fontSize: 46, fontWeight: 900, lineHeight: 1, color, opacity: colorOpacity,
-        fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.03em',
-      }}>
-        {label ?? '--'}
-      </div>
-      <div style={{ fontSize: 11, fontWeight: 700, color, opacity: colorOpacity, letterSpacing: '0.08em', marginTop: 2 }}>
-        {delta == null ? 'MEASURING'
-          : Math.abs(delta) < 1 ? 'ON PACE'
-          : delta > 0 ? 'COUNTS AHEAD' : 'COUNTS BEHIND'}
-      </div>
-
-      {pace?.nextTarget != null && (
-        <div style={{ marginTop: 12 }}>
-          <div style={{
-            fontSize: 22, fontWeight: 800,
-            color: (pace.countdownMs ?? 0) < 0 ? 'var(--danger)' : 'var(--thread-ink)',
-            fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em',
-          }}>
-            {(pace.countdownMs ?? 0) < 0 ? '+' : ''}
-            {formatClock(Math.abs(pace.countdownMs ?? pace.etaMs ?? 0))}
-          </div>
-          <div style={{ fontSize: 10, color: 'var(--thread-muted)', letterSpacing: '0.06em', marginTop: 1 }}>
-            TO #{(pace.nextTargetDisplay ?? pace.nextTarget).toLocaleString()}
-          </div>
-          {pace.refMsPerCount != null && (
-            <div style={{ fontSize: 10, color: 'var(--thread-muted)', marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
-              target {Math.round(pace.refMsPerCount)}ms/count
-            </div>
-          )}
-        </div>
-      )}
-
-      <div style={{ marginTop: 12 }}>
-        <LiveGraph gaps={pace?.gaps ?? []} goalMs={pace?.refMsPerCount ?? null} />
-      </div>
-
-      <TargetInput
-        valueMs={targetMs}
-        onCommit={ms => {
-          setTargetMs(ms)
-          setTargetSplitMs(ms)
-          persist({ pref_pace_target_ms: ms ?? 0 })
-        }}
-      />
-
-      <div style={{ display: 'flex', gap: 4, justifyContent: 'center', marginTop: 10, flexWrap: 'wrap' }}>
-        {([['split', 'Split'], ['get', 'Get'], ['counts', 'Counts']] as [PaceTarget, string][]).map(([v, text]) => (
-          <Chip
-            key={v}
-            on={target === v}
-            onClick={() => {
-              setTarget(v)
-              setPaceTarget(v)
-              persist({ pref_pace_mode: v === 'get' ? 'Get' : v === 'counts' ? 'Counts' : 'Split' })
-            }}
-          >
-            {text}
-          </Chip>
-        ))}
-        {target === 'counts' && (
-          <input
-            type="number"
-            min={1}
-            value={runCounts}
-            onChange={e => {
-              const v = Math.max(1, Math.floor(Number(e.target.value) || 1))
-              setRunCounts(v)
-              setPaceCounts(v)
-              persist({ pref_pace_counts: v })
-            }}
-            aria-label="Counts per run"
-            style={{
-              width: 64, padding: '2px 6px', borderRadius: 6,
-              background: 'var(--thread-bg-2, rgb(var(--ink-rgb) / 0.06))',
-              border: '1px solid var(--thread-line)',
-              color: 'inherit', fontSize: 12, fontFamily: 'var(--font-mono)',
-            }}
-          />
-        )}
-        <span style={{ width: 10 }} />
-      </div>
-
-      <button
-        type="button"
-        disabled={targetMs == null && !running}
-        onClick={() => {
-          if (targetMs == null && !running) return
-          const next = !running
-          setRunning(next)
-          setPaceRunning(next)
-        }}
-        style={{
-          marginTop: 12,
-          width: '100%',
-          padding: '9px 0',
-          borderRadius: 8,
-          fontSize: 12,
-          fontWeight: 800,
-          letterSpacing: '0.08em',
-          textTransform: 'uppercase',
-          cursor: targetMs == null && !running ? 'not-allowed' : 'pointer',
-          border: `1px solid ${running ? 'var(--danger)' : 'var(--thread-accent)'}`,
-          background: running ? 'rgba(239,68,68,0.12)' : 'var(--thread-accent-soft)',
-          color: running ? 'var(--danger)' : 'var(--thread-accent)',
-          opacity: targetMs == null && !running ? 0.45 : 1,
-          transition: 'background 0.15s, border-color 0.15s, color 0.15s',
-        }}
-      >
-        {running ? 'Stop' : 'Start'}
-      </button>
-
-      {running && targetMs != null && pace && !pace.segmentStartSeen && (
-        <div style={{ marginTop: 8, fontSize: 11, color: 'var(--thread-muted)' }}>
-          Waiting for the next {target === 'split' ? 'split' : target === 'get' ? 'get' : 'run'} to start…
-        </div>
-      )}
-    </div>
-  )
+interface Bests {
+  splitRecord: Best | null; getRecord: Best | null; splitPb: Best | null; getPb: Best | null; hourRecord: Best | null; hourPb: Best | null
+  splitToday: Best | null; getToday: Best | null; hourToday: Best | null
 }
 
-export function parseSplitTarget(raw: string): number | null {
-  const s = raw.trim().toLowerCase().replace(/\s+/g, '')
-  if (!s) return null
+interface LivePost { vcn: number; at: number; author: string; text?: string }
 
-  const colon = s.match(/^(\d+):([0-5]?\d(?:\.\d+)?)$/)
-  if (colon) return (Number(colon[1]) * 60 + Number(colon[2])) * 1000
+const COLUMNS: ColumnDef[] = [
+  { key: 'who', label: 'Counters', on: true },
+  { key: 'cps', label: 'Counts per second', on: true },
+  { key: 'pb', label: '± your PB' },
+  { key: 'record', label: '± world record' },
+  { key: 'prev', label: '± previous' },
+  { key: 'mspc', label: 'ms per count' },
+  { key: 'clock', label: 'Finished' },
+  { key: 'time', label: 'Time', on: true, locked: true },
+]
 
-  const ms = s.match(/^(\d+)m(?:in)?(?:([0-5]?\d(?:\.\d+)?)s?)?$/)
-  if (ms) return (Number(ms[1]) * 60 + Number(ms[2] ?? 0)) * 1000
+const HEAD: Record<string, string> = { who: 'Counters', cps: 'c/s', pb: '±PB', record: '±WR', prev: '±Prev', mspc: 'ms/c', clock: 'Finished', time: 'Time' }
+const WIDTH: Record<string, string> = { who: '76px', cps: '44px', pb: '48px', record: '52px', prev: '50px', mspc: '44px', clock: '64px', time: '68px' }
+const COUNT_WIDTH = 92
+const GAP = 8
+const PAD = 12
+const IDLE_MS = 60_000
+const TICK_MS = 100
+const DEFAULT_AVATAR = 'https://cdn.discordapp.com/embed/avatars/0.png'
 
-  const plain = s.match(/^(\d+(?:\.\d+)?)(s|sec|m|min)?$/)
-  if (plain) {
-    const n = Number(plain[1])
-    if (!Number.isFinite(n) || n <= 0) return null
-    const unit = plain[2]
-    if (unit === 'm' || unit === 'min') return n * 60_000
-    if (unit === 's' || unit === 'sec') return n * 1000
-    return n < 60 ? n * 60_000 : n * 1000
+const mono: CSSProperties = { fontFamily: 'var(--font-sans)', fontVariantNumeric: 'tabular-nums' }
+const LINK: CSSProperties = { textDecoration: 'underline', textDecorationStyle: 'dotted', textDecorationColor: 'var(--thread-line)', textUnderlineOffset: 3 }
+
+function rate(cps: number) {
+  return cps < 0.01 ? '—' : cps.toFixed(2)
+}
+
+function signed(diff: number) {
+  return `${diff < 0 ? '−' : '+'}${(Math.abs(diff) / 1000).toFixed(1)}`
+}
+
+function shownNumber(raw: string) {
+  return /^\d+$/.test(raw) ? Number(raw).toLocaleString() : raw
+}
+
+function template(shown: string[]) {
+  const cols = shown.map(k => WIDTH[k])
+  cols.splice(shown[0] === 'who' ? 1 : 0, 0, 'minmax(0, 1fr)')
+  return [`${COUNT_WIDTH + PAD}px`, ...cols, '14px'].join(' ')
+}
+
+function withSpacer(shown: string[], cells: ReactNode[]) {
+  const out = [...cells]
+  out.splice(shown[0] === 'who' ? 1 : 0, 0, <span key="spacer" />)
+  return out
+}
+
+type Rgba = [number, number, number, number]
+
+let probe: CanvasRenderingContext2D | null = null
+
+function parseColor(c: string): Rgba | null {
+  if (!c || c === 'transparent') return null
+  probe ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  if (!probe) return null
+  probe.clearRect(0, 0, 1, 1)
+  probe.fillStyle = '#000'
+  probe.fillStyle = c
+  probe.fillRect(0, 0, 1, 1)
+  const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data
+  return [r, g, b, a / 255]
+}
+
+function over(top: Rgba, under: Rgba): Rgba {
+  const a = top[3]
+  return [top[0] * a + under[0] * (1 - a), top[1] * a + under[1] * (1 - a), top[2] * a + under[2] * (1 - a), 1]
+}
+
+function mix(from: Rgba, to: Rgba, t: number): Rgba {
+  return [0, 1, 2, 3].map(i => from[i] + (to[i] - from[i]) * t) as Rgba
+}
+
+const STOP = /(?:rgba?|lab|lch|oklab|oklch|color|hsla?)\([^()]*\)|#[0-9a-f]{3,8}\b/gi
+
+function gradientAt(image: string, t: number): Rgba | null {
+  if (!image.startsWith('linear-gradient(') || /linear-gradient\((?:to |-?[\d.]+(?:deg|turn|rad))/.test(image)) return null
+  const stops = (image.match(STOP) ?? []).map(parseColor).filter((c): c is Rgba => c != null)
+  if (!stops.length) return null
+  if (stops.length === 1) return stops[0]
+  const at = Math.min(1, Math.max(0, t)) * (stops.length - 1)
+  const i = Math.min(stops.length - 2, Math.floor(at))
+  return mix(stops[i], stops[i + 1], at - i)
+}
+
+function surfaceOf(el: HTMLElement | null): string {
+  const layers: Rgba[] = []
+  const mid = el ? el.getBoundingClientRect().top + Math.min(el.clientHeight, window.innerHeight) / 2 : 0
+  for (let node = el; node; node = node.parentElement) {
+    const style = getComputedStyle(node)
+    if (style.backgroundImage !== 'none') {
+      const box = node.getBoundingClientRect()
+      const g = gradientAt(style.backgroundImage, (mid - box.top) / Math.max(1, box.height))
+      if (g && g[3] > 0) layers.push(g)
+    }
+    const c = parseColor(style.backgroundColor)
+    if (!c || c[3] === 0) continue
+    layers.push(c)
+    if (c[3] >= 1) break
   }
-  return null
+  if (!layers.length || layers[layers.length - 1][3] < 1) return 'var(--background)'
+  const [r, g, b] = layers.reduceRight<Rgba>((under, top) => over(top, under), layers[layers.length - 1])
+  return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`
 }
 
-function TargetInput({ valueMs, onCommit }: { valueMs: number | null; onCommit: (ms: number | null) => void }) {
-  const [draft, setDraft] = useState(valueMs != null ? formatClock(valueMs) : '')
-  const [bad, setBad] = useState(false)
+function useSurface() {
+  const ref = useRef<HTMLDivElement>(null)
+  const [color, setColor] = useState('var(--background)')
+  useLayoutEffect(() => {
+    const find = () => setColor(surfaceOf(ref.current))
+    find()
+    const watch = new MutationObserver(find)
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-night-mode', 'style'] })
+    window.addEventListener('resize', find)
+    return () => {
+      watch.disconnect()
+      window.removeEventListener('resize', find)
+    }
+  }, [])
+  return { ref, color }
+}
 
+function usePeople(uuids: string[]) {
+  const [, setVersion] = useState(0)
+  const key = uuids.join(',')
   useEffect(() => {
-    setDraft(valueMs != null ? formatClock(valueMs) : '')
-    setBad(false)
-  }, [valueMs])
+    const wanted = key ? key.split(',') : []
+    if (!wanted.length) return
+    let live = true
+    ensureCounters(wanted).then(() => { if (live) setVersion(v => v + 1) })
+    return () => { live = false }
+  }, [key])
+  return useCallback((uuid: string): Person => {
+    const c = lookupCounter(uuid)
+    return { uuid, name: c?.name ?? '', avatar: c?.avatarUrl }
+  }, [])
+}
 
-  const commit = () => {
-    if (!draft.trim()) { setBad(false); onCommit(null); return }
-    const ms = parseSplitTarget(draft)
-    if (ms == null) { setBad(true); return }
-    setBad(false)
-    onCommit(ms)
+async function best(threadName: string, type: 'speed' | 'splitSpeed', viewer?: string, from?: number): Promise<Best | null> {
+  const body: Record<string, unknown> = { thread: threadName, type, limit: 1, realOnly: true }
+  if (viewer) body.selectedUserUUIDs = [viewer]
+  if (from !== undefined) body.from = from
+  const res = await fetch(`${API}/api/stats/speed`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+  if (!res.ok) return null
+  const d = await res.json()
+  const r: SpeedRecord | undefined = d.records?.[0]
+  return r ? { ms: r.time, href: getReplayHref(threadName, r), counters: r.qualifiedCounters ?? [] } : null
+}
+
+interface HourRow { uuid: string; count: number; bestDay: string }
+
+function hourBest(rows: HourRow[], who: (r: HourRow) => boolean): Best | null {
+  const top = rows.find(who)
+  if (!top) return null
+  const tied = rows.filter(r => who(r) && r.count === top.count && r.bestDay === top.bestDay).map(r => r.uuid)
+  return { ms: top.count, label: top.count.toLocaleString(), counters: tied }
+}
+
+function placed(b: Best | null, rows: HourRow[]): Best | null {
+  return b && { ...b, rank: 1 + rows.filter(r => r.count > b.ms).length }
+}
+
+async function place(threadName: string, type: 'speed' | 'splitSpeed', viewer: string): Promise<{ rank: number } | null> {
+  const res = await fetch(`${API}/api/stats/personal/speed`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ thread: threadName, counter: viewer, type, solo: false }),
+  })
+  if (!res.ok) return null
+  const d: { board?: { rank: number; uuid: string }[] } = await res.json()
+  const mine = d.board?.find(b => b.uuid === viewer)
+  return mine ? { rank: mine.rank } : null
+}
+
+function withPlace(b: Best | null, p: { rank: number } | null): Best | null {
+  return b && p ? { ...b, ...p } : b
+}
+
+async function hours(threadUUID: string | undefined, viewer?: string): Promise<{ record: Best | null; pb: Best | null }> {
+  if (!threadUUID) return { record: null, pb: null }
+  const res = await fetch(`${API}/api/stats/days`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grain: 'hour', threads: [threadUUID] }),
+  })
+  if (!res.ok) return { record: null, pb: null }
+  const rows: HourRow[] = (await res.json()).rows ?? []
+  return { record: hourBest(rows, () => true), pb: viewer ? placed(hourBest(rows, r => r.uuid === viewer), rows) : null }
+}
+
+const BESTS_REFRESH_MS = 5 * 60_000
+
+const NO_BESTS: Bests = {
+  splitRecord: null, getRecord: null, splitPb: null, getPb: null, hourRecord: null, hourPb: null,
+  splitToday: null, getToday: null, hourToday: null,
+}
+
+function useBests(threadName: string, threadUUID: string | undefined, viewer: string | undefined, todayStart: number) {
+  const [bests, setBests] = useState<Bests | null>(null)
+  useEffect(() => {
+    let live = true
+    const load = () => Promise.all([
+      best(threadName, 'splitSpeed'),
+      best(threadName, 'speed'),
+      viewer ? best(threadName, 'splitSpeed', viewer) : null,
+      viewer ? best(threadName, 'speed', viewer) : null,
+      hours(threadUUID, viewer).catch(() => ({ record: null, pb: null })),
+      viewer ? place(threadName, 'splitSpeed', viewer).catch(() => null) : null,
+      viewer ? place(threadName, 'speed', viewer).catch(() => null) : null,
+      viewer ? best(threadName, 'splitSpeed', viewer, todayStart) : null,
+      viewer ? best(threadName, 'speed', viewer, todayStart) : null,
+    ])
+      .then(([splitRecord, getRecord, splitPb, getPb, hour, splitPlace, getPlace, splitToday, getToday]) => {
+        if (live) {
+          setBests({
+            splitRecord, getRecord, splitPb: withPlace(splitPb, splitPlace), getPb: withPlace(getPb, getPlace), hourRecord: hour.record, hourPb: hour.pb,
+            splitToday, getToday, hourToday: null,
+          })
+        }
+      })
+      .catch(() => { if (live) setBests(b => b ?? NO_BESTS) })
+    load()
+    const id = setInterval(load, BESTS_REFRESH_MS)
+    return () => { live = false; clearInterval(id) }
+  }, [threadName, threadUUID, viewer, todayStart])
+  return bests
+}
+
+function fastest(entries: SplitEntry[], get: boolean, viewer?: string): Best | null {
+  let found: SplitEntry | null = null
+  for (const e of entries) {
+    if (isGet(e) !== get || !e.replay || !(e.split > 0)) continue
+    if (viewer && !(e.counters ?? []).includes(viewer)) continue
+    if (!found || e.split < found.split) found = e
   }
+  return found ? { ms: found.split, href: found.replay!, counters: found.counters ?? [] } : null
+}
 
+function quicker(saved: Best | null, seen: Best | null) {
+  return seen && (!saved || seen.ms < saved.ms) ? seen : saved
+}
+
+interface DailyEntry { counter?: { uuid?: string }; hour?: number; bestHour?: number }
+
+function hourToday(daily: DailyEntry[], viewer?: string): Best | null {
+  const mine = viewer ? daily.find(e => e.counter?.uuid === viewer) : undefined
+  const n = Math.max(mine?.hour ?? 0, mine?.bestHour ?? 0)
+  return n > 0 && viewer ? { ms: n, label: n.toLocaleString(), counters: [viewer] } : null
+}
+
+function withLiveBests(saved: Bests, splits: SplitEntry[], viewer: string | undefined, todayStart: number, daily: DailyEntry[]): Bests {
+  const today = splits.filter(e => (e.at ?? 0) >= todayStart)
+  return {
+    ...saved,
+    splitToday: viewer ? quicker(saved.splitToday, fastest(today, false, viewer)) : null,
+    getToday: viewer ? quicker(saved.getToday, fastest(today, true, viewer)) : null,
+    hourToday: hourToday(daily, viewer),
+    splitRecord: quicker(saved.splitRecord, fastest(splits, false)),
+    getRecord: quicker(saved.getRecord, fastest(splits, true)),
+    splitPb: viewer ? quicker(saved.splitPb, fastest(splits, false, viewer)) : saved.splitPb,
+    getPb: viewer ? quicker(saved.getPb, fastest(splits, true, viewer)) : saved.getPb,
+  }
+}
+
+function asLive(p: CountPost | undefined): LivePost | null {
+  if (!p?.isValidCount || p.stricken || p.validCountNumber == null || !p.authorUUID) return null
+  const at = Number(p.timestamp)
+  return Number.isFinite(at) ? { vcn: p.validCountNumber, at, author: p.authorUUID, text: p.rawCount || undefined } : null
+}
+
+function useLive(socket: Socket | null | undefined, since: number | null, loadedPosts?: () => Iterable<CountPost>) {
+  const [posts, setPosts] = useState<LivePost[]>(() =>
+    [...(loadedPosts?.() ?? [])].map(asLive).filter((p): p is LivePost => p != null).sort((a, b) => a.vcn - b.vcn))
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!socket) return
+    const onPost = (data: { post?: CountPost }) => {
+      const p = asLive(data?.post)
+      if (p) setPosts(prev => [...prev.filter(q => q.vcn !== p.vcn).slice(-400), p])
+    }
+    socket.on('post', onPost)
+    return () => { socket.off('post', onPost) }
+  }, [socket])
+  const recent = since == null ? [] : posts.filter(p => p.vcn > since)
+  const latest = recent[recent.length - 1]
+  const active = !!latest && now - latest.at < IDLE_MS
+  useEffect(() => {
+    if (!active) return
+    const id = setInterval(() => setNow(Date.now()), TICK_MS)
+    return () => clearInterval(id)
+  }, [active])
+  if (!latest) return null
+  const counts = new Map<string, number>()
+  for (const p of recent) counts.set(p.author, (counts.get(p.author) ?? 0) + 1)
+  const top = Math.max(0, ...counts.values())
+  const who = [...counts.entries()].filter(([, c]) => c * 4 >= top).sort((a, b) => b[1] - a[1]).map(([u]) => u)
+  return { vcn: latest.vcn, text: latest.text ?? String(latest.vcn), now: active ? Math.max(now, latest.at) : latest.at, who, active }
+}
+
+function Faces({ who, surface, max = 4 }: { who: Person[]; surface: string; max?: number }) {
+  const shown = who.slice(0, max)
+  const more = who.length - shown.length
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 12 }}>
-      <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--thread-muted)', letterSpacing: '0.07em' }}>
-        TARGET
-      </label>
-      <input
-        value={draft}
-        onChange={e => { setDraft(e.target.value); setBad(false) }}
-        onBlur={commit}
-        onKeyDown={e => { if (e.key === 'Enter') { e.currentTarget.blur() } }}
-        placeholder="3:30"
-        inputMode="numeric"
-        aria-label="Target split time"
-        style={{
-          width: 74, padding: '3px 7px', borderRadius: 6, fontSize: 13, fontWeight: 700,
-          textAlign: 'center', fontVariantNumeric: 'tabular-nums',
-          border: `1px solid ${bad ? 'var(--danger)' : valueMs != null ? 'var(--thread-accent)' : 'var(--thread-line)'}`,
-          background: 'transparent',
-          color: bad ? 'var(--danger)' : valueMs != null ? 'var(--thread-accent)' : 'var(--thread-ink)',
-          outline: 'none',
-        }}
-      />
-      {valueMs != null && (
-        <button
-          onClick={() => onCommit(null)}
-          title="Clear target and go back to measuring against past splits"
-          style={{
-            border: 'none', background: 'none', cursor: 'pointer',
-            color: 'var(--thread-muted)', fontSize: 11, padding: '2px 4px',
-          }}
-        >clear</button>
-      )}
-    </div>
+    <span style={{ display: 'inline-flex', alignItems: 'center', flex: 'none' }}>
+      {shown.map((p, i) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={p.uuid}
+          src={p.avatar ?? DEFAULT_AVATAR}
+          alt={p.name}
+          title={p.name}
+          width={18}
+          height={18}
+          style={{ borderRadius: '50%', marginLeft: i ? -5 : 0, boxShadow: `0 0 0 2px ${surface}` }}
+        />
+      ))}
+      {more > 0 && <span style={{ marginLeft: 4, fontSize: 11, color: 'var(--thread-muted)' }}>+{more}</span>}
+    </span>
   )
 }
 
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+function Delta({ diff, size }: { diff: number | null; size: number }) {
+  if (diff == null || !Number.isFinite(diff)) return <Muted>—</Muted>
+  return <span style={{ ...mono, fontSize: size, fontWeight: 700, textAlign: 'right', color: diff < 0 ? 'var(--success)' : 'var(--danger)' }}>{signed(diff)}</span>
+}
+
+function Muted({ children }: { children: ReactNode }) {
+  return <span style={{ ...mono, fontSize: 11, color: 'var(--thread-muted)', textAlign: 'right', whiteSpace: 'nowrap' }}>{children}</span>
+}
+
+function TimeLink({ ms, href, color, size }: { ms: number; href?: string; color: string; size: number }) {
+  const style: CSSProperties = { ...mono, fontSize: size, fontWeight: 800, color, textAlign: 'right' }
+  return href ? <Link href={href} style={{ ...style, ...LINK }}>{secs(ms)}</Link> : <span style={style}>{secs(ms)}</span>
+}
+
+interface Row extends Run {
+  get: boolean
+  live?: boolean
+  projected?: number | null
+  you: boolean
+  who: Person[]
+}
+
+interface Ctx { bests: Bests; loading: boolean; surface: string; pin?: string }
+
+function cell(key: string, r: Row, { bests, loading, surface }: Ctx) {
+  const pb = (r.get ? bests.getPb : bests.splitPb)?.ms ?? null
+  const record = (r.get ? bests.getRecord : bests.splitRecord)?.ms ?? null
+  const ms = r.live ? r.projected ?? null : r.ms
+  const small = r.get ? 12 : 11
+  if (loading && (key === 'pb' || key === 'record')) return <Bar key={key} w={36} h={10} style={{ justifySelf: 'end' }} />
+  switch (key) {
+    case 'who': return <Faces key={key} who={r.who} surface={surface} />
+    case 'cps': return <Muted key={key}>{r.counts > 0 && r.ms > 0 ? rate(r.counts / (r.ms / 1000)) : ''}</Muted>
+    case 'pb': return <Delta key={key} diff={r.you && ms != null && pb != null ? ms - pb : null} size={small} />
+    case 'record': return <Delta key={key} diff={ms != null && record != null ? ms - record : null} size={small} />
+    case 'prev': return <Delta key={key} diff={!r.live && r.prev != null ? r.ms - r.prev : null} size={small} />
+    case 'mspc': return <Muted key={key}>{r.counts > 0 ? Math.round(r.ms / r.counts) : ''}</Muted>
+    case 'clock': return <Muted key={key}>{!r.live && r.at ? new Date(r.at).toLocaleTimeString([], { hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''}</Muted>
+    default: {
+      const color = r.live ? 'var(--thread-ink)'
+        : record != null && r.ms <= record ? 'var(--gold)'
+        : r.you && pb != null && r.ms <= pb ? 'var(--success)'
+        : 'var(--thread-ink)'
+      return <TimeLink key={key} ms={r.ms} href={r.live ? undefined : r.replay} color={color} size={r.get ? 15 : 13} />
+    }
+  }
+}
+
+function Line({ r, shown, ctx, open, onToggle }: { r: Row; shown: string[]; ctx: Ctx; open?: boolean; onToggle?: () => void }) {
+  const tint = r.get && open ? 'var(--thread-accent-soft)' : undefined
+  const toggles = r.get && !!onToggle
+  const onRowClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (!(e.target as HTMLElement).closest('a')) onToggle?.()
+  }
+  const number = (
+    <span style={{ ...mono, fontSize: r.get ? 13 : 12, fontWeight: r.get ? 800 : 400, color: r.get || r.live ? 'var(--thread-ink)' : 'var(--thread-muted)', paddingLeft: r.get ? 0 : 12, whiteSpace: 'nowrap' }}>
+      {r.number ? shownNumber(r.number) : ''}
+    </span>
+  )
   return (
-    <button
-      onClick={onClick}
+    <div
+      onClick={toggles ? onRowClick : undefined}
       style={{
-        padding: '3px 10px', borderRadius: 999, fontSize: 11, fontWeight: on ? 700 : 500,
-        border: `1px solid ${on ? 'var(--thread-accent)' : 'var(--thread-line)'}`,
-        background: on ? 'var(--thread-accent-soft)' : 'transparent',
-        color: on ? 'var(--thread-accent)' : 'var(--thread-muted)', cursor: 'pointer',
+        cursor: toggles ? 'pointer' : undefined,
+        display: 'grid', gridTemplateColumns: template(shown), alignItems: 'center', columnGap: GAP,
+        padding: `${r.get ? 8 : 5}px ${PAD}px ${r.get ? 8 : 5}px 0`, background: tint,
+        borderBottom: r.live && !r.get ? 'none' : '1px solid var(--thread-line)',
       }}
     >
-      {children}
-    </button>
+      <span style={{ position: 'sticky', left: 0, zIndex: 1, alignSelf: 'stretch', display: 'flex', alignItems: 'center', paddingLeft: PAD, background: ctx.pin ? (tint ? `linear-gradient(${tint}, ${tint}), ${ctx.pin}` : ctx.pin) : undefined }}>
+        {toggles
+          ? <button type="button" aria-expanded={open} style={{ padding: 0, background: 'none', border: 'none', font: 'inherit', textAlign: 'left', cursor: 'pointer' }}>{number}</button>
+          : number}
+      </span>
+      {withSpacer(shown, shown.map(k => cell(k, r, ctx)))}
+      <span />
+    </div>
   )
 }
 
+function Progress({ counts, of, ahead }: { counts: number; of: number; ahead: boolean | null }) {
+  const color = ahead ? 'var(--success)' : 'var(--thread-muted)'
+  return (
+    <div style={{ padding: `0 ${PAD}px 6px ${PAD + 12}px`, borderBottom: '1px solid var(--thread-line)' }}>
+      <div style={{ position: 'relative', height: 3, background: 'var(--thread-line)', borderRadius: 2 }}>
+        <div style={{ position: 'absolute', inset: 0, width: `${Math.min(100, (counts / of) * 100)}%`, background: color, borderRadius: 2 }} />
+      </div>
+    </div>
+  )
+}
 
-function LiveGraph({ gaps, goalMs }: {
-  gaps: number[]
-  goalMs: number | null
-}) {
-  const W = 300
-  const H = 92
-  const PAD = { top: 6, right: 4, bottom: 4, left: 30 }
-  const innerW = W - PAD.left - PAD.right
-  const innerH = H - PAD.top - PAD.bottom
+function BestCell({ b, people, surface, color = 'var(--thread-ink)' }: { b: Best | null; people?: (u: string) => Person; surface: string; color?: string }) {
+  if (!b) return <span style={{ ...mono, fontSize: 13, color: 'var(--thread-muted)' }}>—</span>
+  return (
+    <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden' }}>
+      {b.href
+        ? <Link href={b.href} style={{ ...mono, fontSize: 13, fontWeight: 800, color, ...LINK }}>{b.label ?? secs(b.ms)}</Link>
+        : <span style={{ ...mono, fontSize: 13, fontWeight: 800, color }}>{b.label ?? secs(b.ms)}</span>}
+      {b.rank != null && (
+        <span style={{ ...mono, fontSize: 11, fontWeight: 700, color: 'var(--thread-muted)', whiteSpace: 'nowrap' }}>
+          #{b.rank}
+        </span>
+      )}
+      {people && <Faces who={b.counters.map(people)} surface={surface} max={3} />}
+    </span>
+  )
+}
 
-  const shown = gaps.slice(-90)
+function BestSlot({ b, loading, people, surface, color }: { b: Best | null; loading: boolean; people?: (u: string) => Person; surface: string; color?: string }) {
+  return loading ? <Bar w={56} h={14} /> : <BestCell b={b} people={people} surface={surface} color={color} />
+}
 
-  const yMax = useMemo(() => {
-    if (!shown.length) return scaleY(600)
-    const sorted = [...shown].sort((a, b) => a - b)
-    const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]
-    const ceiling = Math.max(400, Math.min(5000, p95))
-    return scaleY(goalMs != null ? Math.max(ceiling, goalMs * 1.15) : ceiling)
-  }, [shown, goalMs])
+function matchesPb(today: Best | null, pb: Best | null, higherIsBetter: boolean) {
+  if (!today || !pb) return false
+  return higherIsBetter ? today.ms >= pb.ms : today.ms <= pb.ms
+}
 
-  if (shown.length < 2) {
+const LABEL: CSSProperties = { fontSize: 12, fontWeight: 700, color: 'var(--thread-ink)' }
+const HEADING: CSSProperties = { fontSize: 11, color: 'var(--thread-muted)' }
+
+function shortDay(day: string) {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+}
+
+type View = 'runs' | 'records'
+const VIEWS: { value: View; label: string }[] = [{ value: 'runs', label: 'Runs' }, { value: 'records', label: 'Records' }]
+
+function BestsBlock({ bests, loading, people, surface, dayLabel }: { bests: Bests; loading: boolean; people: (u: string) => Person; surface: string; dayLabel?: string }) {
+  const rows: [string, Best | null, Best | null, Best | null, boolean][] = [
+    ['Split', bests.splitToday, bests.splitPb, bests.splitRecord, false],
+    ['Get', bests.getToday, bests.getPb, bests.getRecord, false],
+    ['Hour', bests.hourToday, bests.hourPb, bests.hourRecord, true],
+  ]
+  const withToday = !!dayLabel
+  const columns = withToday ? '44px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr)' : '44px minmax(0, 1fr) minmax(0, 1.5fr)'
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: columns, alignItems: 'center', gap: '4px 10px', padding: `0 ${PAD}px 8px`, borderBottom: '1px solid var(--thread-line)' }}>
+      {loading && <SkeletonStyles />}
+      <span />
+      {withToday && <span style={HEADING}>{dayLabel}</span>}
+      <span style={HEADING}>PB</span>
+      <span style={HEADING}>WR</span>
+      {rows.map(([label, today, pb, wr, higher]) => (
+        <Fragment key={label}>
+          <span style={LABEL}>{label}</span>
+          {withToday && <BestSlot b={today} loading={loading} surface={surface} color={matchesPb(today, pb, higher) ? 'var(--success)' : undefined} />}
+          <BestSlot b={pb} loading={loading} surface={surface} />
+          <BestSlot b={wr} loading={loading} people={people} surface={surface} />
+        </Fragment>
+      ))}
+    </div>
+  )
+}
+
+function nextGetNumber(groups: GetGroup[], perGet: number) {
+  const [last, before] = [groups[1]?.head?.number, groups[2]?.head?.number]
+  if (!last || !/^\d+$/.test(last)) return ''
+  const step = before && /^\d+$/.test(before) ? Number(last) - Number(before) : perGet
+  return String(Number(last) + (step > 0 ? step : perGet))
+}
+
+export default function SplitsTab({ splits, threadName, isLoggedIn = false, viewerUUID, socket, countsPerSplit = 100, splitsPerGet = 10, loadedPosts, threadUUID, validationType, doubleThread, userRoles }: Props) {
+  const { ref, color: surface } = useSurface()
+  const cols = useColumns('speed-live', COLUMNS, isLoggedIn)
+  const shown = cols.shown
+  const day = useEasternDay()
+  const todayStart = useMemo(() => dayStart(day), [day])
+  const dayLabel = isLoggedIn && viewerUUID ? `${shortDay(day)} PB` : undefined
+  const { dailyHOC } = useThreadStats()
+  const savedBests = useBests(threadName, threadUUID, isLoggedIn ? viewerUUID : undefined, todayStart)
+  const loading = savedBests == null
+  const bests = useMemo(
+    () => withLiveBests(savedBests ?? NO_BESTS, splits, isLoggedIn ? viewerUUID : undefined, todayStart, dailyHOC),
+    [savedBests, splits, isLoggedIn, viewerUUID, todayStart, dailyHOC],
+  )
+  const groups = useMemo(() => groupByGet(splits, countsPerSplit, splitsPerGet), [splits, countsPerSplit, splitsPerGet])
+  const finished = lastFinished(splits)
+  const live = useLive(socket, finished?.validCountNumber ?? null, loadedPosts)
+  const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map())
+  const isOpen = (key: string, byDefault: boolean) => opened.get(key) ?? byDefault
+  const toggle = (key: string, byDefault: boolean) => setOpened(m => new Map(m).set(key, !isOpen(key, byDefault)))
+  const [scrolled, setScrolled] = useState(false)
+  const [view, setView] = useState<View>('runs')
+
+  const uuids = useMemo(() => {
+    const all = new Set<string>()
+    for (const s of splits) for (const u of s.counters ?? []) all.add(u)
+    for (const b of [bests.splitRecord, bests.getRecord, bests.hourRecord]) for (const u of b?.counters ?? []) all.add(u)
+    for (const u of live?.who ?? []) all.add(u)
+    return [...all].sort()
+  }, [splits, bests, live?.who])
+  const people = usePeople(uuids)
+
+  const ctx: Ctx = { bests, loading, surface, pin: scrolled ? surface : undefined }
+  const toRow = (r: Run, get: boolean): Row => ({ ...r, get, you: !!viewerUUID && r.counters.includes(viewerUUID), who: r.counters.map(people) })
+
+  const [current, ...older] = groups
+  const perGet = countsPerSplit * splitsPerGet
+  const liveCounts = live && finished?.validCountNumber != null ? live.vcn - finished.validCountNumber : 0
+  const liveMs = live && finished?.at != null ? Math.max(0, live.now - finished.at) : 0
+  const splitProjected = liveCounts > 5 ? (liveMs / liveCounts) * countsPerSplit : null
+  const doneMs = current.splits.reduce((a, s) => a + s.ms, 0)
+  const getCounts = current.splits.length * countsPerSplit + liveCounts
+  const getMs = doneMs + liveMs
+  const getProjected = getCounts > countsPerSplit / 2 ? (getMs / getCounts) * perGet : null
+  const currentNumber = nextGetNumber(groups, perGet)
+  const currentOpen = isOpen(currentNumber, true)
+  const viewerIn = !!viewerUUID && (live?.who.includes(viewerUUID) ?? false)
+
+  const tabs = <WideTabs options={VIEWS} value={view} onChange={setView} />
+  const records = (
+    <>
+      {view === 'records' && <div style={{ paddingTop: 10 }}><BestsBlock bests={bests} loading={loading} people={people} surface={surface} dayLabel={dayLabel} /></div>}
+      <SpeedRecords active={view === 'records'} threadName={threadName} validationType={validationType} doubleThread={doubleThread} userRoles={userRoles} viewerUUID={isLoggedIn ? viewerUUID : undefined} />
+    </>
+  )
+
+  if (!splits.length) {
     return (
-      <div style={{ height: H, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: 'var(--thread-muted)' }}>
-        Waiting for counts…
+      <div ref={ref} style={{ flex: 1, overflowY: 'auto', paddingBottom: 10 }}>
+        {tabs}
+        {view === 'runs' && <div style={{ padding: `12px ${PAD}px`, fontSize: 12, color: 'var(--thread-muted)' }}>No splits yet</div>}
+        {records}
       </div>
     )
   }
 
-  const xOf = (i: number) => PAD.left + (i / (shown.length - 1)) * innerW
-  const yOf = (ms: number) => PAD.top + innerH - Math.min(1, scaleY(ms) / yMax) * innerH
-
-  const line = shown.map((ms, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(ms).toFixed(1)}`).join(' ')
-  const area = `${line} L${xOf(shown.length - 1).toFixed(1)},${PAD.top + innerH} L${PAD.left},${PAD.top + innerH} Z`
-
-  const ticks: { ms: number; y: number }[] = []
-  let lastY = Infinity
-  for (const ms of Y_TICKS) {
-    const sy = scaleY(ms)
-    if (sy >= yMax) break
-    const y = PAD.top + innerH - (sy / yMax) * innerH
-    if (lastY - y < 18) continue
-    ticks.push({ ms, y })
-    lastY = y
-  }
-
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
-      {ticks.map(t => (
-        <g key={t.ms}>
-          <line x1={PAD.left} x2={W - PAD.right} y1={t.y} y2={t.y} stroke="var(--thread-line)" strokeWidth="1" />
-          <text x={PAD.left - 4} y={t.y + 3} textAnchor="end" fontSize="8" fill="#5b6270" fontFamily="var(--font-mono)">
-            {t.ms}
-          </text>
-        </g>
-      ))}
-      <defs>
-        <linearGradient id="liveGapFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--thread-accent)" stopOpacity="0.28" />
-          <stop offset="100%" stopColor="var(--thread-accent)" stopOpacity="0.02" />
-        </linearGradient>
-      </defs>
-      <path d={area} fill="url(#liveGapFill)" />
-      <path d={line} fill="none" stroke="var(--thread-accent)" strokeWidth="1.4" strokeLinejoin="round" />
-      <circle cx={xOf(shown.length - 1)} cy={yOf(shown[shown.length - 1])} r="2.6" fill="var(--thread-accent)" />
-
-      {goalMs != null && (
-        <g>
-          <line
-            x1={PAD.left} x2={W - PAD.right}
-            y1={yOf(goalMs)} y2={yOf(goalMs)}
-            stroke="var(--warn)" strokeWidth="1.2" strokeDasharray="4 3" opacity="0.9"
-          />
-          <text
-            x={W - PAD.right} y={yOf(goalMs) - 3}
-            textAnchor="end" fontSize="8" fill="var(--warn)" fontWeight="700"
-          >
-            goal {Math.round(goalMs)}ms
-          </text>
-        </g>
+    <div ref={ref} style={{ flex: 1, overflowY: 'auto', paddingBottom: 10 }}>
+      {tabs}
+      {view === 'runs' && (
+        <div>
+        <div style={{ overflowX: 'auto', background: surface }} onScroll={e => setScrolled(e.currentTarget.scrollLeft > 0)}>
+          <div style={{ width: 'max-content', minWidth: '100%' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: template(shown), alignItems: 'center', columnGap: GAP, padding: `8px ${PAD}px 4px 0`, fontSize: 11, color: 'var(--thread-muted)', borderBottom: '1px solid var(--thread-line)' }}>
+              <span style={{ position: 'sticky', left: 0, zIndex: 1, background: ctx.pin, paddingLeft: PAD }}>Count</span>
+              {withSpacer(shown, shown.map((k, i) => (
+                <ColumnHeader
+                  key={k}
+                  label={HEAD[k]}
+                  column={cols.all.find(c => c.key === k)!}
+                  index={i}
+                  count={shown.length}
+                  align={k === 'who' ? 'left' : 'right'}
+                  onShift={dir => cols.shift(k, dir)}
+                  onHide={() => cols.setOn(k, false)}
+                />
+              )))}
+              <ColumnsMenu columns={cols.all} onToggle={cols.setOn} />
+            </div>
+            {(live || current.splits.length > 0) && <Line
+              r={{ ...toRow({ number: currentNumber, ms: getMs, counts: getCounts, counters: [], prev: null }, true), live: !!live?.active, projected: getProjected, you: viewerIn || current.splits.some(s => !!viewerUUID && s.counters.includes(viewerUUID)) }}
+              shown={shown}
+              ctx={ctx}
+              open={currentOpen}
+              onToggle={() => toggle(currentNumber, true)}
+            />}
+            {currentOpen && live && finished?.validCountNumber != null && (
+              <>
+                <Line
+                  r={{ ...toRow({ number: live.text, ms: liveMs, counts: liveCounts, counters: live.who, prev: null }, false), live: true, projected: splitProjected, you: viewerIn }}
+                  shown={shown}
+                  ctx={ctx}
+                />
+                <Progress counts={liveCounts} of={countsPerSplit} ahead={splitProjected == null || bests.splitPb == null ? null : splitProjected < bests.splitPb.ms} />
+              </>
+            )}
+            {currentOpen && current.splits.map((s, i) => <Line key={`c${i}-${s.number}`} r={toRow(s, false)} shown={shown} ctx={ctx} />)}
+            {older.map((g, i) => {
+              const head = g.head!
+              const open = isOpen(head.number, false)
+              const whoAll = [...new Set(g.splits.flatMap(s => s.counters))]
+              return (
+                <Fragment key={`g${i}-${head.number}`}>
+                  <Line r={{ ...toRow({ ...head, counters: open ? [] : head.counters.length ? head.counters : whoAll }, true), you: !!viewerUUID && (head.counters.includes(viewerUUID) || whoAll.includes(viewerUUID)) }} shown={shown} ctx={ctx} open={open} onToggle={() => toggle(head.number, false)} />
+                  {open && g.splits.map((s, j) => <Line key={`g${i}s${j}-${s.number}`} r={toRow(s, false)} shown={shown} ctx={ctx} />)}
+                </Fragment>
+              )
+            })}
+          </div>
+        </div>
+        </div>
       )}
-    </svg>
-  )
-}
-
-export default function SplitsTab({ splits, threadUUID, isLoggedIn, countsPerSplit = 100, splitsPerGet = 10 }: SplitsTabProps) {
-  const [paceOpen, setPaceOpen] = useState(false)
-
-  return (
-    <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
-      <button
-        onClick={() => setPaceOpen(v => !v)}
-        aria-expanded={paceOpen}
-        style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          width: '100%', padding: '8px 10px', marginBottom: 10,
-          background: 'var(--thread-surface)',
-          border: 'none', borderRadius: 6, cursor: 'pointer',
-          color: 'var(--thread-ink)', fontSize: 13, fontWeight: 700, textAlign: 'left',
-        }}
-      >
-        <span>Pace clock</span>
-        <span style={{ fontSize: 11, color: 'var(--thread-muted)' }}>{paceOpen ? '▲' : '▼'}</span>
-      </button>
-
-      {paceOpen && <PaceClock threadUUID={threadUUID} isLoggedIn={isLoggedIn} />}
-
-      {splits.length === 0 ? (
-        <div style={{ fontSize: 12, color: 'var(--thread-muted)' }}>No splits yet</div>
-      ) : (
-        <>
-          <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 10 }}>Recent Splits</div>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--thread-line)' }}>
-                <th style={{ textAlign: 'left', padding: '4px 8px', color: 'var(--thread-muted)', fontWeight: 600, fontSize: 11 }}>Count</th>
-                <th style={{ textAlign: 'left', padding: '4px 8px', color: 'var(--thread-muted)', fontWeight: 600, fontSize: 11 }}>Split</th>
-                <th style={{ textAlign: 'right', padding: '4px 8px', color: 'var(--thread-muted)', fontWeight: 600, fontSize: 11 }}>Counts/s</th>
-              </tr>
-            </thead>
-            <tbody>
-              {splits.map((s, i) => (
-                <tr key={`${s.number}-${i}`} style={{ borderBottom: '1px solid var(--thread-line)' }}>
-                  <td style={{ padding: '4px 8px', fontFamily: 'monospace', color: 'var(--thread-ink)' }}>
-                    {s.replay ? (
-                      <Link
-                        href={s.replay}
-                        title="Watch this split"
-                        style={{ color: 'var(--thread-ink)', textDecoration: 'underline', textDecorationStyle: 'dotted', textUnderlineOffset: 3 }}
-                      >
-                        {s.number}
-                      </Link>
-                    ) : s.number}
-                  </td>
-                  <td style={{ padding: '4px 8px', fontFamily: 'monospace', color: 'var(--thread-muted)' }}>{fancyTime(s.split)}</td>
-                  <td style={{ padding: '4px 8px', fontFamily: 'monospace', color: 'var(--thread-ink)', textAlign: 'right' }}>
-                    {countsPerSecond(s, countsPerSplit, splitsPerGet)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
+      {records}
     </div>
   )
 }

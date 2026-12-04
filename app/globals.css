@@ -137,6 +137,16 @@
 :root {
   --ink-rgb: 15 20 32;
   --shadow-rgb: 15 20 32;
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --series-6: #008300;
+  --series-7: #6250d6;
+  --series-8: #e34948;
+  --series-seq-low: #cde2fb;
+  --series-seq-high: #184f95;
 
   --ink-1: #0f1420;
   --ink-2: #2b3243;
@@ -160,6 +170,7 @@
   --success-ink: #15803d;
   --warn: #b45309;
   --gold: #a16207;
+  --star: #fbbf24;
 
   --thread-ink: #1c2333;
   --thread-muted: #5b6478;
@@ -172,6 +183,16 @@
 [data-theme='dark'] {
   --ink-rgb: 255 255 255;
   --shadow-rgb: 0 0 0;
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #0ca30c;
+  --series-7: #9085e9;
+  --series-8: #e66767;
+  --series-seq-low: #12233a;
+  --series-seq-high: #6da7ec;
 
   --ink-1: #e2e8f0;
   --ink-2: #c3c9db;
@@ -195,6 +216,7 @@
   --success-ink: #4ade80;
   --warn: #fbbf24;
   --gold: #ffd700;
+  --star: #facc15;
 
   --thread-ink: #c3c9db;
   --thread-muted: #9aa3b8;
@@ -556,3 +578,12 @@ img {
   .navbar-logo { height: 28px; }
   .thread-tabs > button { padding: 0 !important; font-size: 13px !important; }
 }
+
+@keyframes cgg-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes cgg-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+.cgg-fade { animation: cgg-fade 260ms ease-out both; }
+.cgg-skeleton > div { animation: cgg-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .cgg-fade, .cgg-skeleton > div { animation: none; } }
+.cgg-delta { opacity: 0; transition: opacity 120ms; }
+.cgg-delta-row:hover { mask-image: none !important; }
+.cgg-delta-row:hover .cgg-delta { opacity: 1; }

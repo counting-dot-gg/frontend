@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import Segmented from '@/components/stats/Segmented'
 import { decodeSecondsBlob } from '@/lib/seconds'
 import { truncatedPercent } from '@/lib/pct'
 import { formatDurationCompact, formatDurationFull } from '@/lib/duration'
@@ -108,6 +109,14 @@ function prettyDate(key: string): string {
   })
 }
 
+function latestActiveYear(days: ContributionDays): number | null {
+  let latest: string | null = null
+  for (const [k, v] of Object.entries(days)) {
+    if ((v ?? 0) > 0 && (latest === null || k > latest)) latest = k
+  }
+  return latest ? Number(latest.slice(0, 4)) : null
+}
+
 function level(count: number, max: number): number {
   if (count <= 0 || max <= 0) return 0
   const r = count / max
@@ -165,7 +174,7 @@ export function ContributionGraph({
     return [...present].filter((y) => y >= floor).sort((a, b) => a - b)
   }, [days, startDay])
 
-  const [year, setYear] = useState(() => years[years.length - 1])
+  const [year, setYear] = useState(() => latestActiveYear(days) ?? years[years.length - 1])
   const yearIdx = years.indexOf(year)
 
   const { weeks, total, max, activeDays, best } = useMemo(() => {
@@ -249,27 +258,6 @@ export function ContributionGraph({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {hasTime && (
-            <div role="group" aria-label="Show" style={{ display: 'flex', gap: 2 }}>
-              {(['counts', 'time'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  aria-pressed={mode === m}
-                  onClick={() => setMode(m)}
-                  style={{
-                    padding: '2px 8px', borderRadius: 6, fontSize: '0.7rem', cursor: 'pointer',
-                    border: '1px solid rgb(var(--ink-rgb) / 0.14)',
-                    background: mode === m ? 'rgb(var(--ink-rgb) / 0.1)' : 'transparent',
-                    color: mode === m ? 'var(--ink-1)' : 'rgb(var(--ink-rgb) / 0.55)',
-                    fontWeight: mode === m ? 700 : 400,
-                  }}
-                >
-                  {m === 'counts' ? 'Counts' : 'Time'}
-                </button>
-              ))}
-            </div>
-          )}
           <div
             style={{
               fontSize: 'clamp(0.7rem, 1.6vw, 1rem)', color: 'rgb(var(--ink-rgb) / 0.45)',
@@ -277,8 +265,15 @@ export function ContributionGraph({
             }}
           >
             {showTime ? `${formatDurationCompact(total)} counting` : `${total.toLocaleString()} counts`}
-            {' · '}{activeDays} active {activeDays === 1 ? 'day' : 'days'}
+            {', '}{activeDays} active {activeDays === 1 ? 'day' : 'days'}
           </div>
+          {hasTime && (
+            <Segmented
+              value={mode}
+              options={[{ value: 'counts', label: 'Counts' }, { value: 'time', label: 'Time' }]}
+              onChange={setMode}
+            />
+          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <StepButton
               dir="prev"
@@ -475,7 +470,7 @@ export function ClockCoverage({
       <Tooltip tip={tip} />
       <CoveragePanel
         title="UNIQUE SECONDS"
-        figure={`${coverage.covered.toLocaleString()} / ${coverage.total.toLocaleString()} · ${truncatedPercent(coverage.pct, 2, { part: coverage.covered, whole: coverage.total })}%`}
+        figure={`${coverage.covered.toLocaleString()} / ${coverage.total.toLocaleString()} (${truncatedPercent(coverage.pct, 2, { part: coverage.covered, whole: coverage.total })}%)`}
         pct={coverage.pct}
         color={color}
       >
@@ -638,7 +633,7 @@ function HourGrid({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div style={{ fontSize: '0.7rem', color: 'rgb(var(--ink-rgb) / 0.45)', fontVariantNumeric: 'tabular-nums' }}>
-            {count.toLocaleString()} / 3,600 · {truncatedPercent(pct, 2, { part: count, whole: SECS_PER_HOUR })}%
+            {count.toLocaleString()} / 3,600 ({truncatedPercent(pct, 2, { part: count, whole: SECS_PER_HOUR })}%)
           </div>
           <button
             type="button"
@@ -733,7 +728,7 @@ export function EndingsGraph({
       <Tooltip tip={tip} />
       <CoveragePanel
         title="100K SPREAD (NON-DOUBLE)"
-        figure={`${coverage.covered.toLocaleString()} / ${coverage.total.toLocaleString()} · ${truncatedPercent(coverage.pct, 2, { part: coverage.covered, whole: coverage.total })}%`}
+        figure={`${coverage.covered.toLocaleString()} / ${coverage.total.toLocaleString()} (${truncatedPercent(coverage.pct, 2, { part: coverage.covered, whole: coverage.total })}%)`}
         pct={coverage.pct}
         color={color}
       >
@@ -840,7 +835,7 @@ function BlockGrid({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div style={{ fontSize: '0.7rem', color: 'rgb(var(--ink-rgb) / 0.45)', fontVariantNumeric: 'tabular-nums' }}>
-            {filled.toLocaleString()} / 1,000 · {truncatedPercent(pct, 2, { part: filled, whole: 1000 })}%
+            {filled.toLocaleString()} / 1,000 ({truncatedPercent(pct, 2, { part: filled, whole: 1000 })}%)
           </div>
           <button
             type="button"

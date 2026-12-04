@@ -490,6 +490,9 @@ export default function PrefsEditor({ scope, threadUUID, threadEnabled = false }
         {scope === 'site' && (
           <PrefSelect label={PREF_BY_KEY.pref_chat_default.label} value={local.pref_chat_default ?? 'Hidden'} options={PREF_BY_KEY.pref_chat_default.options!} onChange={s('pref_chat_default')} />
         )}
+        {scope === 'site' && (
+          <PrefSelect label={PREF_BY_KEY.pref_query_boards.label} value={local.pref_query_boards ?? 'Auto'} options={PREF_BY_KEY.pref_query_boards.options!} onChange={v => set('pref_query_boards', v)} />
+        )}
         {!UNIMPLEMENTED_PREFS.has('pref_online') && (
           <PrefToggle label="Online status" value={local.pref_online} onChange={s('pref_online')} />
         )}

@@ -149,11 +149,6 @@
       "count": 6
     }
   },
-  "app/post-finder/PostFinderClient.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    }
-  },
   "app/post-finder/page.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -217,22 +212,6 @@
     },
     "react-hooks/set-state-in-effect": {
       "count": 1
-    }
-  },
-  "app/stats/GraphsPanel.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "app/stats/StatsClient.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 6
-    },
-    "react-hooks/refs": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 8
     }
   },
   "app/status/ClientHealthPanel.tsx": {
@@ -374,11 +353,6 @@
       "count": 1
     }
   },
-  "components/stats/TimeLeaderboard.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 2
-    }
-  },
   "components/thread/AboutTab.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -458,19 +432,6 @@
   "components/thread/RollVisualizerHost.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 4
-    }
-  },
-  "components/thread/SplitsTab.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "components/thread/StatsTab.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 3
     }
   },
   "components/thread/SubmitBox.tsx": {

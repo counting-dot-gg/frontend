@@ -26,6 +26,8 @@ import { formatOdds, formatRoll, rarityColor, logPosition, rollTrackDecade } fro
 import { escapeHtml, getEmote } from '@/lib/emotes'
 import { safeColor } from '@/lib/safeColor'
 import { getNativeEmoji } from '@/lib/nativeEmoji'
+import { attachReactionTooltips } from './reactionTooltip'
+import { attachLiveQueries, liveQueryPlaceholder, liveQueryRef, startsOpen } from './liveQuery'
 import { renderMarkdown } from '@/lib/markdown'
 import { avatarUrl as counterAvatarUrl, buildCounterMap } from '@/lib/counterUtils'
 import { useEdgeLoader } from '@/lib/useEdgeLoader'
@@ -49,6 +51,7 @@ const tabLoading = () => (
 const loadPrefsEditor = () => import('./PrefsEditor')
 const loadChatsTab = () => import('./ChatsTab')
 const loadSplitsTab = () => import('./SplitsTab')
+import type { SplitEntry } from './speedFeed'
 const loadStatsTab = () => import('./StatsTab')
 const loadRankTab = () => import('./RankTab')
 
@@ -219,9 +222,9 @@ type SidebarTab = 'about' | 'chats' | 'splits' | 'rank' | 'stats' | 'replay' | '
 const SIDEBAR_TABS: { value: SidebarTab; label: string }[] = [
   { value: 'about',  label: 'About'  },
   { value: 'chats',  label: 'Chats'  },
-  { value: 'splits', label: 'Splits' },
-  { value: 'rank',   label: 'Rank'   },
+  { value: 'splits', label: 'Speed' },
   { value: 'stats',  label: 'Stats'  },
+  { value: 'rank',   label: 'Rank'   },
   { value: 'replay', label: 'Replay' },
   { value: 'prefs',  label: 'Prefs'  },
 ]
@@ -235,11 +238,9 @@ function isTabUsable(tab: SidebarTab, isReddit: boolean, isLoggedIn: boolean): b
   return !isReddit || !REDDIT_DISABLED_TABS.includes(tab)
 }
 
-interface RecentSplit {
-  number: string
-  split: number
-  replay?: string
-}
+type RecentSplit = SplitEntry
+
+const KEPT_SPLITS = 120
 
 interface ThreadViewProps {
   threadName: string
@@ -291,7 +292,26 @@ export interface LastCountInfo {
 export interface DailyHOCEntry {
   counter: CounterInfo
   counts: number
+  gets?: number
+  assists?: number
+  palindromes?: number
+  repdigits?: number
+  mistakes?: number
+  hourAt?: number
+  hour?: number
+  bestHour?: number
 }
+
+const HOUR_MS = 3_600_000
+
+function withHour(e: DailyHOCEntry, at: number): DailyHOCEntry {
+  if (!Number.isFinite(at)) return e
+  const hourAt = at - (at % HOUR_MS)
+  if (hourAt === e.hourAt) return { ...e, hour: (e.hour ?? 0) + 1 }
+  return { ...e, hourAt, hour: 1, bestHour: Math.max(e.bestHour ?? 0, e.hour ?? 0) }
+}
+
+type DailyHits = { counter?: string } & Partial<Record<'gets' | 'assists' | 'palindromes' | 'repdigits', number>>
 
 function toPostRows(posts: any[], counters: any[], threadName?: string): PostRow[] {
   const counterMap = buildCounterMap<any>(counters)
@@ -464,8 +484,9 @@ function buildReactionChipsHTML(post: PostRow): string {
       : escapeHtml(getNativeEmoji(id) ?? id)
     return (
       `<button data-action="toggle-reaction" data-uuid="${post.uuid}" data-reaction="${escapeHtml(id)}" ` +
-      `title="${escapeHtml(id)}" ` +
+      `aria-label="${escapeHtml(id)} ${users.length}" ` +
       `style="display:inline-flex;align-items:center;gap:3px;padding:0 5px;height:19px;border-radius:9px;cursor:pointer;` +
+      `-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;` +
       `font-size:11px;line-height:1;flex-shrink:0;` +
       `border:1px solid ${mine ? 'var(--thread-accent)' : 'var(--thread-line)'};` +
       `background:${mine ? 'var(--thread-accent-soft)' : 'var(--thread-surface)'};` +
@@ -532,6 +553,10 @@ export function buildRowHTML(post: PostRow, prefs: RenderPrefs, forceExpanded = 
   const commentHTML = post.comment
     ? `<span class="md" style="font-size:14px;color:var(--thread-ink);margin-left:4px;">${renderMarkdown(post.comment, POST_EMOTE_SIZE)}</span>`
     : ''
+  const liveQuery = liveQueryRef(post)
+  const liveQueryHTML = liveQuery
+    ? liveQueryPlaceholder(liveQuery, post.uuid, post.threadName ?? _currentThreadName, startsOpen(prefs.pref_query_boards, liveQuery, _currentUserUUID))
+    : ''
   const rawDisplayText = post.countContent ?? (!post.comment ? post.rawText : null)
   const displayText = rawDisplayText
     ? escapeHtml(post.countContent != null
@@ -547,6 +572,7 @@ export function buildRowHTML(post: PostRow, prefs: RenderPrefs, forceExpanded = 
     countSpan +
     buildRollChipHTML(post) +
     commentHTML +
+    liveQueryHTML +
     `<a class="post-name" data-u="${escapeHtml(post.authorUUID)}" href="/counter/${encodeURIComponent(post.authorUsername)}" style="font-size:14px;color:${escapeHtml(color)};text-decoration:none;flex-shrink:0;" ` +
     `onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">${nameDisplay}</a>` +
     reactionChips +
@@ -676,9 +702,10 @@ function SidebarPanel({
   threadTitle, threadName, status, statusColor, watcherCount, activeTab, onTabChange,
   threadUUID, threadEnabled, socket, isLive, thread, userUUID, userUsername, userXP, userRoles, isLoggedIn, splits,
   onMacroRuntimeChange, isReddit, redditAbout, redditLag, redditLatency, redditStatus, redditUsername, redditAccess,
-  threadValidationType, regional,
+  threadValidationType, regional, loadedPosts,
 }: {
   regional: Regional
+  loadedPosts?: () => Iterable<PostRow>
   redditAccess?: string
   onMacroRuntimeChange?: (runtime: ActiveMacroRuntime | null) => void
   isReddit?: boolean
@@ -726,7 +753,7 @@ function SidebarPanel({
               style={{
                 display: 'inline-flex', alignItems: 'baseline', gap: 5,
                 fontSize: 13, color: statusColor, fontWeight: 600,
-                fontFamily: 'monospace', flexShrink: 0,
+                fontFamily: 'var(--font-sans)', flexShrink: 0,
               }}
             >
               {!regional.owner?.movable && (
@@ -796,20 +823,14 @@ function SidebarPanel({
             : <ChatsTab threadName={threadName} socket={socket} isLive={isLive} viewerUUID={userUUID} viewerRoles={userRoles} validationType={threadValidationType} />}
         </Boundary>
       ) : activeTab === 'splits' ? (
-        <Boundary name="Splits">
-          <SplitsTab splits={splits} threadUUID={threadUUID} isLoggedIn={isLoggedIn} countsPerSplit={thread?.countsPerSplit} splitsPerGet={thread?.splitsPerGet} />
+        <Boundary name="Speed">
+          <SplitsTab splits={splits} threadName={threadName} isLoggedIn={isLoggedIn} viewerUUID={userUUID} socket={socket} countsPerSplit={thread?.countsPerSplit} splitsPerGet={thread?.splitsPerGet} loadedPosts={loadedPosts} threadUUID={threadUUID} validationType={threadValidationType} doubleThread={!!thread?.allowDoublePosts} userRoles={userRoles} />
         </Boundary>
       ) : activeTab === 'stats' ? (
         <Boundary name="Stats">
           {isReddit
             ? <RedditStatsTab />
-            : <StatsTab
-                validationType={threadValidationType}
-                threadName={threadName}
-                socket={socket}
-                userRoles={userRoles}
-                viewerUUID={userUUID}
-              />}
+            : <StatsTab threadUUID={threadUUID} viewerUUID={userUUID} />}
         </Boundary>
       ) : activeTab === 'rank' ? (
         <div style={{ flex: 1, overflowY: 'auto' }}>
@@ -1310,6 +1331,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
     postCacheRef.current.delete(uuid)
   }, [])
 
+  const loadedPosts = useCallback(() => postCacheRef.current.values(), [])
   const getCachedPost = useCallback((uuid: string) => postCacheRef.current.get(uuid), [])
 
   const redditHost = useMemo(
@@ -1411,7 +1433,16 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
       }
     }
     ol.addEventListener('click', handleClick)
-    return () => ol.removeEventListener('click', handleClick)
+    const detachTooltips = attachReactionTooltips(ol, {
+      post: uuid => postCacheRef.current.get(uuid),
+      rows: () => postCacheRef.current.values(),
+    })
+    const detachLiveQueries = attachLiveQueries(ol)
+    return () => {
+      ol.removeEventListener('click', handleClick)
+      detachTooltips()
+      detachLiveQueries()
+    }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const isTugOfWarStalled = useCallback(() => {
@@ -1546,9 +1577,19 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
         })
         threadStats.setDailyHOC(prev => {
           const i = prev.findIndex(e => e.counter?.uuid === lc.uuid)
-          if (i === -1) return [...prev, { counter: lc as CounterInfo, counts: 1 }]
+          const at = Number(data.post.timestamp)
+          if (i === -1) return [...prev, withHour({ counter: lc as CounterInfo, counts: 1 }, at)]
           const next = prev.slice()
-          next[i] = { ...next[i], counts: next[i].counts + 1 }
+          next[i] = withHour({ ...next[i], counter: lc as CounterInfo, counts: next[i].counts + 1 }, at)
+          return next
+        })
+      } else if (data.post?.isCount && !data.post?.isDeleted && data.counter) {
+        const lc = data.counter
+        threadStats.setDailyHOC(prev => {
+          const i = prev.findIndex(e => e.counter?.uuid === lc.uuid)
+          if (i === -1) return [...prev, { counter: lc as CounterInfo, counts: 0, mistakes: 1 }]
+          const next = prev.slice()
+          next[i] = { ...next[i], mistakes: (next[i].mistakes ?? 0) + 1 }
           return next
         })
       }
@@ -1689,6 +1730,21 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
       threadStats.setDailyHOC(board ? Object.values(board) : [])
     }
 
+    const onDailyHits = (data: DailyHits) => {
+      const uuid = data?.counter
+      if (!uuid) return
+      threadStats.setDailyHOC(prev => {
+        const i = prev.findIndex(e => e.counter?.uuid === uuid)
+        const base: DailyHOCEntry = i === -1 ? { counter: { uuid } as CounterInfo, counts: 0 } : prev[i]
+        const entry = { ...base }
+        for (const k of ['gets', 'assists', 'palindromes', 'repdigits'] as const) entry[k] = (base[k] ?? 0) + (data[k] ?? 0)
+        if (i === -1) return [...prev, entry]
+        const next = prev.slice()
+        next[i] = entry
+        return next
+      })
+    }
+
     const onThreadUpdate = (data: { threadInfo?: ThreadInfo }) => {
       const next = data?.threadInfo
       if (!next?.uuid) return
@@ -1706,17 +1762,14 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
     socket.on('disconnect', onDisconnect)
     const onSplit = (data: RecentSplit) => {
       if (data?.number == null || data?.split == null) return
-      setSplits(prev => [
-        { number: data.number, split: data.split, replay: data.replay },
-        ...prev,
-      ].slice(0, 55))
+      setSplits(prev => [data, ...prev].slice(0, KEPT_SPLITS))
     }
 
     const onRecentSplits = (rows: RecentSplit[]) => {
       if (!Array.isArray(rows) || !rows.length) return
       setSplits(prev => {
         const seen = new Set(prev.map(s => `${s.number}|${s.split}`))
-        return [...prev, ...rows.filter(s => !seen.has(`${s.number}|${s.split}`))].slice(0, 55)
+        return [...prev, ...rows.filter(s => !seen.has(`${s.number}|${s.split}`))].slice(0, KEPT_SPLITS)
       })
     }
 
@@ -1727,6 +1780,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
     socket.on('updateReaction', onUpdateReaction)
     socket.on('lastCount', onLastCount)
     socket.on('dailyHOC', onDailyHOC)
+    socket.on('dailyHits', onDailyHits)
     socket.on('split', onSplit)
     socket.on('recent_splits', onRecentSplits)
     socket.on('thread_update', onThreadUpdate)
@@ -1753,6 +1807,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
       socket.off('postBans', onPostBans)
       socket.off('lastCount', onLastCount)
       socket.off('dailyHOC', onDailyHOC)
+      socket.off('dailyHits', onDailyHits)
       socket.off('split', onSplit)
       socket.off('recent_splits', onRecentSplits)
     }
@@ -2030,6 +2085,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
 
         <div className="thread-right" style={sidebarWash}>
           {!narrow && <SidebarPanel
+            loadedPosts={loadedPosts}
             threadValidationType={thread?.validationType}
             threadTitle={threadTitle}
             threadName={threadName}
@@ -2063,6 +2119,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
 
         <div className={`thread-sidebar-tab${activeTab === 'sidebar' ? ' active' : ''}`}>
           {narrow && <SidebarPanel
+            loadedPosts={loadedPosts}
             threadValidationType={thread?.validationType}
             threadTitle={threadTitle}
             threadName={threadName}

@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
+import { dayStart, useEasternDay } from '@/lib/easternDay'
 import type { DailyHOCEntry, LastCountInfo } from '@/components/thread/ThreadView'
 
 export type ThreadStats = { lastCount: LastCountInfo | null; dailyHOC: DailyHOCEntry[] }
@@ -32,5 +33,11 @@ function subscribe(listener: () => void) {
 }
 
 export function useThreadStats(): ThreadStats {
-  return useSyncExternalStore(subscribe, () => state, () => EMPTY)
+  const stats = useSyncExternalStore(subscribe, () => state, () => EMPTY)
+  const day = useEasternDay()
+  return useMemo(() => {
+    const start = dayStart(day)
+    const fresh = stats.dailyHOC.filter(e => e.hourAt == null || e.hourAt >= start)
+    return fresh.length === stats.dailyHOC.length ? stats : { ...stats, dailyHOC: fresh }
+  }, [stats, day])
 }

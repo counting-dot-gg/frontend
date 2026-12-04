@@ -1,6 +1,6 @@
 'use client'
 
-import { memo, useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, useCallback, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { MsCoverageExplorer } from './MsCoverageExplorer'
@@ -13,6 +13,7 @@ import { easternHourFraction, skyAt } from '@/lib/daylight'
 import SkyBodies from '@/components/home/SkyBodies'
 import Campground, { type Camper, countsToScale, treeGrowth, MAX_CAMPERS } from '@/components/home/Campground'
 import SkyWisdom from '@/components/home/SkyWisdom'
+import SiteCharts from '@/components/home/SiteCharts'
 
 const PHASE_POLL_MS = 60_000
 
@@ -680,6 +681,39 @@ function periodRange(period: StatPeriod): { start: string; end: string } | null 
   return { start: period === 'month' ? `${y}-${m}-01` : `${y}-01-01`, end }
 }
 
+function onlyToday(period: StatPeriod): boolean {
+  const range = periodRange(period)
+  return !!range && range.start > range.end
+}
+
+const PERIOD_KEY = 'home-period'
+const PERIODS: StatPeriod[] = ['today', 'month', 'year', 'all']
+
+function savedPeriod(): StatPeriod {
+  try {
+    const v = localStorage.getItem(PERIOD_KEY) as StatPeriod | null
+    return v && PERIODS.includes(v) ? v : 'today'
+  } catch {
+    return 'today'
+  }
+}
+
+const PERIOD_EVENT = 'home-period'
+
+function subscribePeriod(onChange: () => void) {
+  window.addEventListener('storage', onChange)
+  window.addEventListener(PERIOD_EVENT, onChange)
+  return () => {
+    window.removeEventListener('storage', onChange)
+    window.removeEventListener(PERIOD_EVENT, onChange)
+  }
+}
+
+function choosePeriod(p: StatPeriod) {
+  try { localStorage.setItem(PERIOD_KEY, p) } catch {}
+  window.dispatchEvent(new Event(PERIOD_EVENT))
+}
+
 const MS_STAT_LABEL = 'MILLISECOND COMPLETION'
 const CS_STAT_LABEL = 'CENTISECOND COMPLETION'
 const TIME_STAT_LABEL = 'TIME SPENT COUNTING'
@@ -754,6 +788,31 @@ function StatArrow({ dir, onClick }: { dir: 'prev' | 'next'; onClick: () => void
       }}
     >
       {dir === 'prev' ? '‹' : '›'}
+    </button>
+  )
+}
+
+function ExpandArrow({ open, onToggle, label }: { open: boolean; onToggle: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-label={`${open ? 'Hide' : 'Show'} ${label}`}
+      style={{
+        width: 26, height: 26, flexShrink: 0,
+        display: 'grid', placeItems: 'center',
+        borderRadius: 5,
+        border: `2px solid ${CARD_INK}`,
+        background: open ? '#F9A03F' : 'transparent',
+        color: CARD_INK,
+        cursor: 'pointer', padding: 0, lineHeight: 1,
+        fontSize: 14, fontWeight: 900,
+        transform: open ? 'rotate(180deg)' : 'none',
+        transition: 'background 0.15s, transform 0.15s',
+      }}
+    >
+      ▾
     </button>
   )
 }
@@ -833,29 +892,9 @@ function StatDisplay({ stats, statIdx, onPrev, onNext, children }: {
           {entry.label}
         </div>
         {entry.detail && (
-          <button
-            type="button"
-            onClick={() => setExpanded(v => !v)}
-            aria-expanded={expanded}
-            aria-label={expanded ? 'Hide hourly breakdown' : 'Show hourly breakdown'}
-            style={{
-              position: 'absolute', right: 0, top: '50%',
-              width: 26, height: 26,
-              display: 'grid', placeItems: 'center',
-              borderRadius: 5,
-              border: `2px solid ${CARD_INK}`,
-              background: expanded ? '#F9A03F' : 'transparent',
-              color: CARD_INK,
-              cursor: 'pointer', padding: 0, lineHeight: 1,
-              fontSize: 14, fontWeight: 900,
-              transform: expanded
-                ? 'translateY(-50%) rotate(180deg)'
-                : 'translateY(-50%)',
-              transition: 'background 0.15s, transform 0.15s',
-            }}
-          >
-            ▾
-          </button>
+          <span style={{ position: 'absolute', right: 0, top: '50%', transform: 'translateY(-50%)', display: 'flex' }}>
+            <ExpandArrow open={expanded} onToggle={() => setExpanded(v => !v)} label="hourly breakdown" />
+          </span>
         )}
       </div>
 
@@ -1123,17 +1162,20 @@ function BoardColumn({ caption, rows, basis }: {
   )
 }
 
-function DailyLeaderboard({ entries, threadEntries, latestCounts, deltas, stacked, threadMeta }: {
+function DailyLeaderboard({ entries, threadEntries, latestCounts, deltas, stacked, threadMeta, trail, nowMinute }: {
   entries: LeaderboardEntry[]
   threadEntries: ThreadEntry[]
   latestCounts: Record<string, LatestCount>
   deltas: Record<string, number>
   stacked: boolean
   threadMeta: ThreadMeta[]
+  trail: [number, number][]
+  nowMinute: number
 }) {
 
 
-  const [period, setPeriod] = useState<StatPeriod>('today')
+  const period = useSyncExternalStore(subscribePeriod, savedPeriod, () => 'today' as StatPeriod)
+  const [charts, setCharts] = useState(false)
   const [periodBase, setPeriodBase] = useState<{
     counts: Record<string, number>
     counters: Record<string, LeaderboardEntry['counter']>
@@ -1142,6 +1184,7 @@ function DailyLeaderboard({ entries, threadEntries, latestCounts, deltas, stacke
 
   useEffect(() => {
     if (period === 'today') { setPeriodBase(null); return }
+    if (onlyToday(period)) { setPeriodBase({ counts: {}, counters: {} }); return }
     let cancelled = false
     setLoadingPeriod(true)
 
@@ -1193,6 +1236,7 @@ function DailyLeaderboard({ entries, threadEntries, latestCounts, deltas, stacke
 
   useEffect(() => {
     if (period === 'today') { setPeriodThreadBase(null); return }
+    if (onlyToday(period)) { setPeriodThreadBase({}); return }
     let cancelled = false
 
     const range = periodRange(period)
@@ -1278,7 +1322,7 @@ function DailyLeaderboard({ entries, threadEntries, latestCounts, deltas, stacke
 
   const periodTotal = shownEntries.reduce((sum, e) => sum + e.counts, 0)
 
-  if (counterRows.length === 0 && threadRows.length === 0) return null
+  const hasRows = counterRows.length > 0 || threadRows.length > 0
 
 
 
@@ -1291,7 +1335,7 @@ function DailyLeaderboard({ entries, threadEntries, latestCounts, deltas, stacke
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           <select
             value={period}
-            onChange={e => setPeriod(e.currentTarget.value as StatPeriod)}
+            onChange={e => choosePeriod(e.currentTarget.value as StatPeriod)}
             aria-label="Leaderboard period"
             style={{
               appearance: 'none',
@@ -1308,7 +1352,7 @@ function DailyLeaderboard({ entries, threadEntries, latestCounts, deltas, stacke
               backgroundPosition: 'right 8px center',
             }}
           >
-            {(['today', 'month', 'year', 'all'] as StatPeriod[]).map(k => (
+            {PERIODS.map(k => (
               <option key={k} value={k}>{PERIOD_LABELS[k]}</option>
             ))}
           </select>
@@ -1318,15 +1362,19 @@ function DailyLeaderboard({ entries, threadEntries, latestCounts, deltas, stacke
         </div>
 
         <div style={{
+          display: 'flex', alignItems: 'center', gap: 10,
           fontSize: 12.5, fontWeight: 800, letterSpacing: '0.06em',
           textTransform: 'uppercase', color: CARD_INK,
           fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
         }}>
           {periodTotal.toLocaleString()} counts
+          <ExpandArrow open={charts} onToggle={() => setCharts(v => !v)} label="graphs" />
         </div>
       </div>
 
-      {!stacked ? (
+      {charts && <SiteCharts period={period} live={period === 'today' ? { total: periodTotal, trail, now: nowMinute } : undefined} />}
+
+      {!hasRows ? null : !stacked ? (
         <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
           <BoardColumn caption="Counters" rows={counterRows} basis="50%" />
           <BoardColumn caption="Threads" rows={threadRows} basis="50%" />
@@ -1446,6 +1494,7 @@ export default function HomeClient({
   })
   const [statIdx, setStatIdx] = useState(0)
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(initialLeaderboard)
+  const [trail, setTrail] = useState<[number, number][]>([])
   const [threadBoard, setThreadBoard] = useState<ThreadEntry[]>(initialThreadBoard)
   const [narrow, setNarrow] = useState(initialNarrow)
   const [menu, setMenu] = useState<'primary' | 'more'>('primary')
@@ -1596,6 +1645,9 @@ export default function HomeClient({
       }
 
       if (counterSnap.length > 0) {
+        const added = counterSnap.reduce((sum, [, { n }]) => sum + n, 0)
+        const minute = easternHourFraction() * 60
+        setTrail(prev => [...(prev.length && prev[prev.length - 1][0] > minute ? [] : prev.slice(-5000)), [minute, added]])
         setLeaderboard(prev => {
           const byUuid = new Map(prev.map(e => [e.counter.uuid, e]))
           for (const [uuid, { counter, n }] of counterSnap) {
@@ -1835,16 +1887,16 @@ export default function HomeClient({
           }}>
             <div style={{ pointerEvents: 'auto' }}>
               <StatDisplay stats={stats} statIdx={statIdx} onPrev={prevStat} onNext={nextStat}>
-                {(leaderboard.length > 0 || threadBoard.length > 0) && (
-                  <DailyLeaderboard
-                    entries={leaderboard}
-                    threadEntries={threadBoard}
-                    latestCounts={latestCounts}
-                    deltas={deltas}
-                    stacked={narrow}
-                    threadMeta={threadMeta}
-                  />
-                )}
+                <DailyLeaderboard
+                  entries={leaderboard}
+                  threadEntries={threadBoard}
+                  latestCounts={latestCounts}
+                  deltas={deltas}
+                  stacked={narrow}
+                  threadMeta={threadMeta}
+                  trail={trail}
+                  nowMinute={liveHour * 60}
+                />
               </StatDisplay>
             </div>
 

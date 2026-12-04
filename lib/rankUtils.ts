@@ -51,7 +51,7 @@ export function divCeil(rank: string, div: 1 | 2 | 3): number {
   return isFinite(t) ? Math.floor((t / 3) * div) : Infinity
 }
 
-function cumulativeGgBeforeRank(rank: RankName): number {
+export function cumulativeGgBeforeRank(rank: RankName): number {
   const idx = RANK_ORDER.indexOf(rank)
   let sum = 0
   for (let i = 0; i < idx; i++) sum += RANK_GG[RANK_ORDER[i]]
