@@ -16,8 +16,10 @@ interface Reply {
   counters?: CounterInfo[]
   hallOfSpeed?: SpeedTableProps['hallOfSpeedRows']
   hallOfSpeedRealOnly?: SpeedTableProps['hallOfSpeedRows']
+  hallOfSpeedFakeOnly?: SpeedTableProps['hallOfSpeedRows']
   distributionStats?: SpeedTableProps['distributionStats']
   distributionStatsRealOnly?: SpeedTableProps['distributionStats']
+  distributionStatsFakeOnly?: SpeedTableProps['distributionStats']
   total?: number
   hasMore?: boolean
 }
@@ -62,6 +64,9 @@ async function fetchPage(request: object, index: number): Promise<Reply> {
   return res.json()
 }
 
+type Fakes = 'all' | 'real' | 'fake'
+const FAKES: { value: Fakes; label: string }[] = [{ value: 'all', label: 'All' }, { value: 'real', label: 'Real' }, { value: 'fake', label: 'Fake' }]
+
 export default function SpeedPanel({ thread, kind, onKind, from, to, viewer, header }: {
   thread: string
   kind: Kind
@@ -73,11 +78,13 @@ export default function SpeedPanel({ thread, kind, onKind, from, to, viewer, hea
 }) {
   const [sort, setSort] = useState<Sort>('fastest')
   const [selected, setSelected] = useState<string[]>([])
-  const [hideFake, setHideFake] = useState(true)
+  const [fakes, setFakes] = useState<Fakes>('real')
   const [marks, setMarks] = useState<Map<string, boolean>>(new Map())
+  const splitsOnly = kind === 'splitSpeed' ? fakes : 'all'
   const request = useMemo(() => ({
     thread, type: kind, sortOrder: sort, from, to, ...(selected.length ? { selectedUserUUIDs: selected } : {}),
-  }), [thread, kind, sort, from, to, selected])
+    ...(splitsOnly === 'real' ? { realOnly: true } : splitsOnly === 'fake' ? { fakeOnly: true } : {}),
+  }), [thread, kind, sort, from, to, selected, splitsOnly])
   const key = JSON.stringify(request)
   const [state, setState] = useState<Loaded | null>(null)
 
@@ -126,7 +133,8 @@ export default function SpeedPanel({ thread, kind, onKind, from, to, viewer, hea
     const mark = marks.get(`${r.start}|${r.end}`)
     return mark === undefined ? r : { ...r, isFake: mark }
   })
-  const shown = splits && hideFake ? records.filter(r => !r.isFake) : records
+  const mode: Fakes = splits ? fakes : 'all'
+  const shown = mode === 'all' ? records : records.filter(r => (mode === 'fake') === !!r.isFake)
   const first = ready?.first
 
   return (
@@ -134,12 +142,7 @@ export default function SpeedPanel({ thread, kind, onKind, from, to, viewer, hea
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         {header}
         <Segmented value={kind} options={KINDS} onChange={k => { onKind(k); setSort('fastest'); setSelected([]) }} />
-        {splits && (
-          <label style={{ display: 'flex', alignItems: 'center', gap: 7, marginLeft: 'auto', fontSize: 13, fontWeight: 600, color: 'var(--muted-foreground)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={hideFake} onChange={e => setHideFake(e.target.checked)} style={{ accentColor: 'var(--primary)', width: 14, height: 14 }} />
-            Hide fakes
-          </label>
-        )}
+        {splits && <Segmented value={fakes} options={FAKES} onChange={setFakes} />}
       </div>
       {ready?.error ? (
         <ErrorBox message={ready.error} />
@@ -155,8 +158,8 @@ export default function SpeedPanel({ thread, kind, onKind, from, to, viewer, hea
           canMarkOwnSplits={!!viewer && !viewer.restricted}
           viewerUUID={viewer?.uuid}
           onToggleSplitFake={splits ? toggleFake : undefined}
-          hallOfSpeedRows={splits && hideFake ? first.hallOfSpeedRealOnly : first.hallOfSpeed}
-          distributionStats={splits && hideFake ? first.distributionStatsRealOnly : first.distributionStats}
+          hallOfSpeedRows={mode === 'real' ? first.hallOfSpeedRealOnly : mode === 'fake' ? first.hallOfSpeedFakeOnly : first.hallOfSpeed}
+          distributionStats={mode === 'real' ? first.distributionStatsRealOnly : mode === 'fake' ? first.distributionStatsFakeOnly : first.distributionStats}
           totalCount={first.total ?? 0}
           canLoadMore={ready?.hasMore ?? false}
           isLoadingMore={ready?.loadingMore ?? false}

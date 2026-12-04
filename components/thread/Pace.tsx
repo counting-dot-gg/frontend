@@ -161,9 +161,9 @@ function Lines({ d, color, bg: fixedBg, W, H }: { d: PaceData; color: string; bg
           <foreignObject x={tipLeft ? hx - 138 : hx + 8} y={PAD.t} width={130} height={86}>
             <div style={{ background: 'var(--surface-raised, var(--card))', border: '1px solid rgb(var(--ink-rgb) / 0.12)', borderRadius: 8, padding: '6px 9px', fontSize: 12, fontVariantNumeric: 'tabular-nums', color: INK }}>
               <div style={{ fontWeight: 800, marginBottom: 2 }}>{clockOf(hover)}</div>
-              {hover <= now && <TipRow mark={<span style={{ width: 14, height: 3, borderRadius: 2, background: color }} />} value={stepAt(d.today, hover)} />}
-              {usual && <TipRow mark={<span style={{ width: 14, borderTop: '2px dashed rgb(var(--ink-rgb) / 0.5)' }} />} value={Math.round(at(usual, hover))} />}
-              {best && <TipRow mark={<span style={{ width: 14, height: 2, background: 'rgb(var(--ink-rgb) / 0.3)' }} />} value={Math.round(at(best, hover))} />}
+              {hover <= now && <TipRow mark={<span style={{ width: 14, height: 3, borderRadius: 2, background: color }} />} label="Today" value={stepAt(d.today, hover)} />}
+              {usual && <TipRow mark={<span style={{ width: 14, borderTop: '2px dashed rgb(var(--ink-rgb) / 0.5)' }} />} label="Usual" value={Math.round(at(usual, hover))} />}
+              {best && <TipRow mark={<span style={{ width: 14, height: 2, background: 'rgb(var(--ink-rgb) / 0.3)' }} />} label="Best" value={Math.round(at(best, hover))} />}
             </div>
           </foreignObject>
         </g>
@@ -172,26 +172,46 @@ function Lines({ d, color, bg: fixedBg, W, H }: { d: PaceData; color: string; bg
   )
 }
 
-function TipRow({ mark, value }: { mark: React.ReactNode; value: number }) {
+function TipRow({ mark, label, value }: { mark: React.ReactNode; label: string; value: number }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       {mark}
+      <span style={{ color: MUTED, fontWeight: 600 }}>{label}</span>
       <span style={{ marginLeft: 'auto', fontWeight: 700 }}>{fmt(value)}</span>
     </div>
   )
 }
 
-export function PaceChart({ d, color, bg }: { d: PaceData | null; color: string; bg?: Rgb }) {
-  const [ref, W] = useWidth<HTMLDivElement>()
-  const H = W < 500 ? 170 : 200
-  if (d && !d.today.length && (d.usual[d.usual.length - 1] ?? 0) < QUIET_DAY) return null
+function Key({ mark, label }: { mark: React.ReactNode; label: string }) {
+  return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>{mark}{label}</span>
+}
+
+function Legend({ color, heading }: { color: string; heading: React.ReactNode }) {
   return (
-    <div ref={ref} style={{ width: '100%', height: H }}>
-      {d && W > 0 && <Lines d={d} color={color} bg={bg} W={W} H={H} />}
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6, fontSize: 11, fontWeight: 600, color: MUTED }}>
+      {heading}
+      <span style={{ flexGrow: 1 }} />
+      <Key mark={<span style={{ width: 14, height: 3, borderRadius: 2, background: color }} />} label="Today" />
+      <Key mark={<span style={{ width: 14, borderTop: '2px dashed rgb(var(--ink-rgb) / 0.5)' }} />} label="Usual" />
+      <Key mark={<span style={{ width: 14, height: 2, background: 'rgb(var(--ink-rgb) / 0.3)' }} />} label="Best" />
     </div>
   )
 }
 
-export default function Pace({ counter, threads, color }: { counter: string; threads?: string[]; color: string }) {
-  return <PaceChart d={usePace(counter, threads)} color={color} />
+export function PaceChart({ d, color, bg, heading }: { d: PaceData | null; color: string; bg?: Rgb; heading?: React.ReactNode }) {
+  const [ref, W] = useWidth<HTMLDivElement>()
+  const H = W < 500 ? 170 : 200
+  if (d && !d.today.length && (d.usual[d.usual.length - 1] ?? 0) < QUIET_DAY) return null
+  return (
+    <div>
+      {heading && <Legend color={color} heading={heading} />}
+      <div ref={ref} style={{ width: '100%', height: H }}>
+        {d && W > 0 && <Lines d={d} color={color} bg={bg} W={W} H={H} />}
+      </div>
+    </div>
+  )
+}
+
+export default function Pace({ counter, threads, color, heading }: { counter: string; threads?: string[]; color: string; heading?: React.ReactNode }) {
+  return <PaceChart d={usePace(counter, threads)} color={color} heading={heading} />
 }

@@ -363,11 +363,11 @@ export function DateRange({ from, to, onChange }: { from: string; to: string; on
       max={label === 'From' ? to || undefined : undefined}
       min={label === 'To' ? from || undefined : undefined}
       onChange={e => set(e.target.value)}
-      style={{ ...fieldBox, height: 36, padding: '0 8px', boxSizing: 'border-box', color: value ? 'var(--foreground)' : 'var(--muted-foreground)' }}
+      style={{ ...fieldBox, flex: '1 1 0', minWidth: 0, height: 36, padding: '0 8px', boxSizing: 'border-box', color: value ? 'var(--foreground)' : 'var(--muted-foreground)' }}
     />
   )
   return (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, maxWidth: 320 }}>
       {input(from, 'From', v => onChange(v, to))}
       <span style={{ color: 'var(--muted-foreground)' }}>–</span>
       {input(to, 'To', v => onChange(from, v))}

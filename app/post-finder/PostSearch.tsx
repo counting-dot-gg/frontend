@@ -4,9 +4,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Pager from '@/components/Pager'
 import { API } from '@/lib/apiBase'
 import { FoundList, parseFound, type FoundPost, type Highlight, type MatchMode, type SearchPayload } from './results'
-import { PANEL, type FinderCounter, type FinderThread } from './types'
+import type { FinderCounter, FinderThread } from './types'
+import { Group, Section } from '@/app/stats/ui'
+import StretchTabs from '@/components/stats/Segmented'
 import {
-  ACCENT,
   CaseToggle,
   DateRange,
   Segmented,
@@ -168,36 +169,18 @@ function errorFor(status: number): string {
   return `Search failed (${status})`
 }
 
-function KindTabs({ kind, onChange }: { kind: Kind; onChange: (k: Kind) => void }) {
-  return (
-    <div role="tablist" style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 14 }}>
-      {KINDS.map(k => {
-        const active = k.value === kind
-        return (
-          <button
-            key={k.value}
-            role="tab"
-            aria-selected={active}
-            onClick={() => onChange(k.value)}
-            style={{
-              padding: '6px 12px', borderRadius: 7, fontSize: '0.8rem', fontWeight: active ? 700 : 500,
-              border: `1px solid ${active ? ACCENT : 'rgb(var(--ink-rgb) / 0.12)'}`,
-              background: active ? 'color-mix(in oklch, var(--primary) 14%, transparent)' : 'rgb(var(--ink-rgb) / 0.03)',
-              color: active ? ACCENT : 'var(--muted-foreground)', cursor: 'pointer',
-            }}
-          >
-            {k.label}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
 const textInput: React.CSSProperties = {
-  ...fieldBox, flex: '1 1 240px', minWidth: 0, height: 36, boxSizing: 'border-box',
+  ...fieldBox, width: '100%', minWidth: 0, height: 38, boxSizing: 'border-box',
   padding: '0 10px', fontSize: '0.88rem', outline: 'none',
 }
+
+const LAYOUT_CSS = `
+.pf { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; align-items: start; }
+.pf-panel { display: flex; flex-direction: column; gap: 12px; }
+@media (max-width: 899px) { .pf { grid-template-columns: minmax(0, 1fr); } }
+`
+
+const OPTIONS_ROW: React.CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }
 
 function TargetInput({ filters, update }: { filters: Filters; update: (patch: Partial<Filters>) => void }) {
   if (filters.kind === 'number') {
@@ -226,8 +209,10 @@ function TargetInput({ filters, update }: { filters: Filters; update: (patch: Pa
           enterKeyHint="search"
           style={{ ...textInput, fontFamily: 'var(--font-mono)' }}
         />
-        <Segmented value={filters.rawMatch} options={RAW_MATCHES} onChange={rawMatch => update({ rawMatch })} />
-        <CaseToggle on={filters.rawCase} onChange={rawCase => update({ rawCase })} />
+        <div style={OPTIONS_ROW}>
+          <Segmented value={filters.rawMatch} options={RAW_MATCHES} onChange={rawMatch => update({ rawMatch })} />
+          <CaseToggle on={filters.rawCase} onChange={rawCase => update({ rawCase })} />
+        </div>
       </>
     )
   }
@@ -241,8 +226,10 @@ function TargetInput({ filters, update }: { filters: Filters; update: (patch: Pa
         enterKeyHint="search"
         style={textInput}
       />
-      <Segmented value={filters.match} options={MATCHES} onChange={match => update({ match })} />
-      <CaseToggle on={filters.caseSensitive} onChange={caseSensitive => update({ caseSensitive })} />
+      <div style={OPTIONS_ROW}>
+        <Segmented value={filters.match} options={MATCHES} onChange={match => update({ match })} />
+        <CaseToggle on={filters.caseSensitive} onChange={caseSensitive => update({ caseSensitive })} />
+      </div>
     </>
   )
 }
@@ -352,62 +339,59 @@ export default function PostSearch({ threads, initialQuery }: { threads: FinderT
   const [one, many] = KINDS.find(k => k.value === effective.kind)!.noun
 
   return (
-    <>
-      <section style={PANEL}>
-      <KindTabs kind={filters.kind} onChange={kind => update({ kind })} />
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-        <TargetInput filters={filters} update={update} />
-      </div>
-
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <ThreadFilter threads={threads} selected={filters.threads} onChange={t => update({ threads: t })} />
-        <UserFilter
-          selected={authors}
-          onChange={cs => { setAuthors(cs); update({ authors: cs.map(c => c.uuid) }) }}
-        />
-      </div>
-
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
-        <DateRange from={filters.from} to={filters.to} onChange={(from, to) => update({ from, to })} />
-        <div style={{ flex: 1 }} />
-        <Segmented<Sort>
-          value={filters.sort}
-          options={[{ value: 'newest', label: 'Newest' }, { value: 'oldest', label: 'Oldest' }]}
-          onChange={sort => update({ sort })}
-        />
-        <select
-          aria-label="Per page"
-          value={filters.perPage}
-          onChange={e => update({ perPage: Number(e.target.value) as PerPage })}
-          style={{ ...fieldBox, height: 36, padding: '0 6px' }}
-        >
-          {PER_PAGE_OPTIONS.map(n => <option key={n} value={n}>{n} per page</option>)}
-        </select>
+    <div className="pf">
+      <style>{LAYOUT_CSS}</style>
+      <aside className="pf-panel">
+        <StretchTabs stretch value={filters.kind} options={KINDS} onChange={kind => update({ kind })} />
+        <Section title="Find">
+          <TargetInput filters={filters} update={update} />
+        </Section>
+        <Section title="Filter">
+          <div><ThreadFilter threads={threads} selected={filters.threads} onChange={t => update({ threads: t })} /></div>
+          <div>
+            <UserFilter
+              selected={authors}
+              onChange={cs => { setAuthors(cs); update({ authors: cs.map(c => c.uuid) }) }}
+            />
+          </div>
+          <Group label="When">
+            <DateRange from={filters.from} to={filters.to} onChange={(from, to) => update({ from, to })} />
+          </Group>
+        </Section>
         {hasFilters && (
           <button
             onClick={() => { setAuthors([]); update({ ...EMPTY, ...kept }) }}
-            style={{ ...fieldBox, height: 36, padding: '0 12px', cursor: 'pointer', color: 'var(--muted-foreground)' }}
+            style={{ ...fieldBox, height: 38, cursor: 'pointer', color: 'var(--muted-foreground)' }}
           >
             Reset
           </button>
         )}
-      </div>
+      </aside>
 
-      {error && <div style={{ marginTop: 12, fontSize: '0.8rem', color: 'var(--danger)' }}>{error}</div>}
-      </section>
-
-      {!idle && <div ref={resultsTop} style={{ scrollMarginTop: 72, marginTop: 24 }}>
-        <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          gap: 10, flexWrap: 'wrap', marginBottom: 12, minHeight: 34,
-        }}>
-          <h2 style={{ fontSize: '0.95rem', fontWeight: 800, margin: 0, fontVariantNumeric: 'tabular-nums' }}>
-            {total === null ? '' : total === 0 ? 'No matches' : `${total.toLocaleString()} ${total === 1 ? one : many}`}
+      <main ref={resultsTop} style={{ scrollMarginTop: 72, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minHeight: 38 }}>
+          <h2 style={{ fontSize: '0.95rem', fontWeight: 800, margin: 0, fontVariantNumeric: 'tabular-nums', marginRight: 'auto' }}>
+            {idle || total === null ? '' : total === 0 ? 'No matches' : `${total.toLocaleString()} ${total === 1 ? one : many}`}
           </h2>
-          <Pager page={page} pages={pages} onGo={goPage} radius={1} />
+          <Segmented<Sort>
+            value={filters.sort}
+            options={[{ value: 'newest', label: 'Newest' }, { value: 'oldest', label: 'Oldest' }]}
+            onChange={sort => update({ sort })}
+          />
+          <select
+            aria-label="Per page"
+            value={filters.perPage}
+            onChange={e => update({ perPage: Number(e.target.value) as PerPage })}
+            style={{ ...fieldBox, height: 36, padding: '0 6px' }}
+          >
+            {PER_PAGE_OPTIONS.map(n => <option key={n} value={n}>{n} per page</option>)}
+          </select>
+          {!idle && <Pager page={page} pages={pages} onGo={goPage} radius={1} />}
         </div>
 
-        {found === null ? (
+        {error && <div style={{ fontSize: '0.8rem', color: 'var(--danger)' }}>{error}</div>}
+
+        {!idle && (found === null ? (
           !error && <ResultsSkeleton />
         ) : (
           <div style={{ opacity: busy ? 0.5 : 1, transition: 'opacity 120ms' }}>
@@ -419,14 +403,10 @@ export default function PostSearch({ threads, initialQuery }: { threads: FinderT
               highlight={shownFor}
             />
           </div>
-        )}
+        ))}
 
-        {found && found.length > 0 && (
-          <div style={{ marginTop: 18 }}>
-            <Pager page={page} pages={pages} onGo={goPage} />
-          </div>
-        )}
-      </div>}
-    </>
+        {!idle && found && found.length > 0 && <Pager page={page} pages={pages} onGo={goPage} />}
+      </main>
+    </div>
   )
 }

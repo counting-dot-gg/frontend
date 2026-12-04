@@ -8,8 +8,9 @@ import { ColumnHeader, ColumnsMenu, type SortDir } from '@/components/ui/ColumnH
 import { useColumns, type ColumnDef } from '@/lib/useColumns'
 import { relativeLabel, relativeRange, type Rel } from '@/app/stats/relative'
 import { API } from '@/lib/apiBase'
-import { Chips } from './SpeedRecords'
+import WideTabs from './WideTabs'
 import YouTab from './YouTab'
+import PartnersTable from './PartnersTable'
 import { dayStart, useEasternDay } from '@/lib/easternDay'
 import { useThreadStats } from '@/lib/threadStatsStore'
 import type { DailyHOCEntry } from './ThreadView'
@@ -194,7 +195,7 @@ function shown(key: Key, v: number) {
   return v.toLocaleString()
 }
 
-const num: CSSProperties = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontFamily: 'var(--font-mono, monospace)', whiteSpace: 'nowrap' }
+const num: CSSProperties = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontFamily: 'var(--font-sans)', whiteSpace: 'nowrap' }
 
 const GAP = 8
 const NAME_MIN = 110
@@ -332,17 +333,19 @@ interface StatsTabProps {
 
 export default function StatsTab({ threadUUID, viewerUUID }: StatsTabProps) {
   const canYou = !!viewerUUID && !!threadUUID
-  const [view, setView] = useState<'everyone' | 'you'>('everyone')
+  const [view, setView] = useState<'everyone' | 'you' | 'partners'>('everyone')
 
   return (
-    <div style={{ flex: 1, overflowY: 'auto', padding: '12px 0' }}>
+    <div style={{ flex: 1, overflowY: 'auto', padding: canYou ? '0 0 12px' : '12px 0' }}>
       {canYou && (
-        <div style={{ padding: `0 ${PAD}px 10px` }}>
-          <Chips options={[{ value: 'everyone' as const, label: 'Everyone' }, { value: 'you' as const, label: 'You' }]} value={view} onChange={setView} />
+        <div style={{ marginBottom: 12 }}>
+          <WideTabs options={[{ value: 'everyone' as const, label: 'Everyone' }, { value: 'you' as const, label: 'You' }, { value: 'partners' as const, label: 'Partners' }]} value={view} onChange={setView} />
         </div>
       )}
       {view === 'you' && canYou
         ? <div style={{ padding: `0 ${PAD}px` }}><YouTab counter={viewerUUID!} thread={threadUUID!} /></div>
+        : view === 'partners' && canYou
+        ? <div style={{ padding: `0 ${PAD}px` }}><PartnersTable counter={viewerUUID!} thread={threadUUID!} /></div>
         : <Leaderboard threadUUID={threadUUID} signedIn={!!viewerUUID} viewerUUID={viewerUUID} />}
     </div>
   )

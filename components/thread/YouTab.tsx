@@ -3,9 +3,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { API } from '@/lib/apiBase'
 import type { CounterInfo } from '@/lib/counterUtils'
-import { fillOutline, textHalo, useThemeBackground } from '@/lib/readableColor'
-import { Who } from '@/app/counter/[username]/Who'
+import { fillOutline, useThemeBackground } from '@/lib/readableColor'
 import Pace from './Pace'
+import { useThreadStats } from '@/lib/threadStatsStore'
+import { useEasternDay } from '@/lib/easternDay'
+import { Calendar, Improvements, Milestones, type DayRow, type MonthRow, type PbRow } from './YouHistory'
 
 interface Neighbour { uuid: string; count: number }
 interface Standing { rank: number; count: number; total: number; above: Neighbour | null; below: Neighbour | null }
@@ -28,7 +30,9 @@ interface Activity {
   hours: number[]
 }
 
-type Data = { personal: Personal; activity: Activity; bestRanks: Partial<Record<BestSpan, number>> }
+interface History { days: DayRow[]; milestones: { months: MonthRow[]; ranks: number[]; today: number[] }; splitPbs: PbRow[]; getPbs: PbRow[] }
+
+type Data = { personal: Personal; activity: Activity; history: History; bestRanks: Partial<Record<BestSpan, number>> }
 
 const BEST_SPANS = ['day', 'week', 'month'] as const
 type BestSpan = (typeof BEST_SPANS)[number]
@@ -36,6 +40,17 @@ interface BestBoard { rows: { rank: number; uuid: string }[] }
 
 const fmt = (n: number) => n.toLocaleString()
 const NUM: React.CSSProperties = { fontVariantNumeric: 'tabular-nums' }
+const LABEL: React.CSSProperties = { fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--thread-muted)' }
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <h3 style={{ ...LABEL, margin: 0 }}>{title}</h3>
+      {children}
+    </section>
+  )
+}
+
 const HOUR_TICKS = [[0, '12a'], [6, '6a'], [12, '12p'], [18, '6p']] as const
 
 function day(key: string, opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) {
@@ -60,10 +75,11 @@ function useYou(counter: string, thread: string): Data | null {
       post<Personal>('/api/stats/personal', { counter, threads }, ctrl.signal),
       post<Activity>('/api/stats/personal/detail', { counter, threads, kind: 'activity' }, ctrl.signal),
       Promise.all(BEST_SPANS.map(span => post<BestBoard>('/api/stats/personal/detail', { counter, threads, kind: 'bests', span }, ctrl.signal))),
+      post<History>('/api/stats/personal/detail', { counter, threads, kind: 'history' }, ctrl.signal),
     ])
-      .then(([personal, activity, boards]) => {
+      .then(([personal, activity, boards, history]) => {
         const bestRanks = Object.fromEntries(BEST_SPANS.map((span, i) => [span, boards[i].rows.find(r => r.uuid === counter)?.rank]))
-        const d = { personal, activity, bestRanks }
+        const d = { personal, activity, history, bestRanks }
         cache.set(key, d)
         setState({ key, data: d })
       })
@@ -73,36 +89,9 @@ function useYou(counter: string, thread: string): Data | null {
   return state.key === key ? state.data : cache.get(key) ?? null
 }
 
-function Gap({ s, me, counters }: { s: Standing; me: string; counters: Map<string, CounterInfo> }) {
-  const bg = useThemeBackground()
-  const rows = [
-    ...(s.above ? [{ ...s.above, mine: false }] : []),
-    { uuid: me, count: s.count, mine: true },
-    ...(s.below ? [{ ...s.below, mine: false }] : []),
-  ]
-  const top = rows[0].count
-  const delta = (n: number) => `${n > s.count ? '+' : '−'}${fmt(Math.abs(n - s.count))}`
-  const at = rows.findIndex(r => r.mine)
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-      {rows.map((r, i) => {
-        const c = counters.get(r.uuid)
-        return (
-          <div key={r.uuid} className="cgg-delta-row" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 7.5rem) minmax(0, 1fr) 5.4rem 4.6rem', alignItems: 'center', columnGap: 10, maskImage: r.mine ? undefined : i < at ? 'linear-gradient(to bottom, rgb(0 0 0 / 0.2), #000 90%)' : 'linear-gradient(to top, rgb(0 0 0 / 0.2), #000 90%)' }}>
-            <span style={{ minWidth: 0, overflow: 'hidden', fontSize: 13 }}><Who c={c} uuid={r.uuid} /></span>
-            <span style={{ height: r.mine ? 12 : 9, display: 'flex' }}>
-              <span style={{ width: `${(r.count / top) * 100}%`, borderRadius: '0 3px 3px 0', background: c?.color || 'var(--thread-ink)', boxShadow: fillOutline(c?.color, bg) }} />
-            </span>
-            <span style={{ ...NUM, fontSize: 13, fontWeight: r.mine ? 900 : 700, textAlign: 'right', color: r.mine ? 'var(--thread-ink)' : 'var(--thread-muted)' }}>{fmt(r.count)}</span>
-            <span className="cgg-delta" style={{ ...NUM, fontSize: 12, fontWeight: 800, textAlign: 'right', color: 'var(--thread-muted)' }}>{r.mine ? '' : delta(r.count)}</span>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
+const MILESTONE_KEYS = ['gets', 'assists', 'palindromes', 'repdigits'] as const
 
-interface LedgerRow { key: string; value: string; sub: string; rank?: number; bad?: boolean }
+interface LedgerRow { key: string; label: string; value: string; sub: string; rank?: number | null; bad?: boolean; good?: boolean }
 
 function weekRange(key: string) {
   const start = new Date(`${key.slice(0, 10)}T00:00:00`)
@@ -114,11 +103,14 @@ function weekRange(key: string) {
 
 function Ledger({ rows }: { rows: LedgerRow[] }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', borderTop: '1px solid var(--thread-line)' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', alignItems: 'baseline', columnGap: 12 }}>
+      <span style={{ ...LABEL, gridColumn: '1 / 3', paddingBottom: 6, borderBottom: '1px solid var(--thread-line)' }}>Records</span>
+      <span style={{ ...LABEL, textAlign: 'right', paddingBottom: 6, borderBottom: '1px solid var(--thread-line)' }}>Rank</span>
       {rows.map(r => (
-        <div key={r.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'baseline', columnGap: 10, padding: '9px 0', borderBottom: '1px solid var(--thread-line)' }}>
-          <span style={{ ...NUM, fontSize: 15, fontWeight: 900, minWidth: 0 }}><span style={{ color: r.bad ? 'var(--destructive)' : undefined }}>{r.value}</span> <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--thread-muted)' }}>{r.sub}</span></span>
-          <span style={{ ...NUM, fontSize: 12, fontWeight: 800, color: 'var(--thread-muted)' }}>{r.rank ? `#${r.rank}` : ''}</span>
+        <div key={r.key} style={{ display: 'contents' }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--thread-muted)', padding: '4px 0', borderBottom: '1px solid var(--thread-line)', whiteSpace: 'nowrap' }}>{r.label}</span>
+          <span style={{ ...NUM, padding: '4px 0', borderBottom: '1px solid var(--thread-line)', fontSize: 13, fontWeight: 900, minWidth: 0 }}><span style={{ color: r.bad ? 'var(--destructive)' : r.good ? 'var(--success)' : undefined }}>{r.value}</span> <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--thread-muted)' }}>{r.sub}</span></span>
+          <span style={{ ...NUM, padding: '4px 0', borderBottom: '1px solid var(--thread-line)', textAlign: 'right', fontSize: 12, fontWeight: 800, color: 'var(--thread-muted)' }}>{r.rank ? `#${r.rank}` : r.rank === null ? '—' : ''}</span>
         </div>
       ))}
     </div>
@@ -143,27 +135,12 @@ ${fmt(n)}`} style={{ flex: 1, height: `${(n / top) * 100}%`, minHeight: n ? 1 : 
   )
 }
 
-function Partners({ partners, counters }: { partners: Neighbour[]; counters: Map<string, CounterInfo> }) {
-  const bg = useThemeBackground()
-  const top = Math.max(...partners.map(p => p.count))
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, max-content) minmax(40px, 1fr) auto', columnGap: 12, rowGap: 8, alignItems: 'center' }}>
-      {partners.map(p => {
-        const c = counters.get(p.uuid)
-        return [
-          <span key={`${p.uuid}n`} style={{ minWidth: 0, overflow: 'hidden', fontSize: 13 }}><Who c={c} uuid={p.uuid} /></span>,
-          <span key={`${p.uuid}b`} style={{ height: 9, display: 'flex' }}><span style={{ width: `${Math.max(2, (p.count / top) * 100)}%`, borderRadius: '0 3px 3px 0', background: c?.color || 'var(--thread-ink)', boxShadow: fillOutline(c?.color, bg) }} /></span>,
-          <span key={`${p.uuid}c`} style={{ ...NUM, fontSize: 13, fontWeight: 900, textAlign: 'right' }}>{fmt(p.count)}</span>,
-        ]
-      })}
-    </div>
-  )
-}
-
 export default function YouTab({ counter, thread }: { counter: string; thread: string }) {
   const data = useYou(counter, thread)
-  const bg = useThemeBackground()
+  const { dailyHOC } = useThreadStats()
+  const mine = dailyHOC.find(e => e.counter?.uuid === counter)
   const counters = useMemo(() => new Map((data?.personal.counters ?? []).map(c => [c.uuid, c])), [data])
+  const today = useEasternDay()
   if (!data) {
     return (
       <div className="cgg-skeleton" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -171,40 +148,52 @@ export default function YouTab({ counter, thread }: { counter: string; thread: s
       </div>
     )
   }
-  const { personal: p, activity: a } = data
+  const { personal: p, activity: a, history: h } = data
   const s = p.standing.all
   if (!s) return <div style={{ fontSize: 12, color: 'var(--thread-muted)' }}>No counts here yet</div>
   const me = counters.get(counter)
   const color = me?.color || 'var(--thread-accent)'
+  const boardLive = dailyHOC.length > 0
+  const fetchedToday = h.days.find(d => d[0] === today)
+  const todayCounts = boardLive ? mine?.counts ?? 0 : fetchedToday?.[1] ?? 0
+  const todayMistakes = boardLive ? mine?.mistakes ?? 0 : fetchedToday?.[2] ?? 0
+  const before = h.days.filter(d => d[0] < today)
+  const todayRank = boardLive && todayCounts > 0 ? 1 + dailyHOC.filter(e => e.counts > todayCounts).length : null
+  const allTime = before.reduce((n, d) => n + d[1], 0) + todayCounts
+  const mistakes = before.reduce((n, d) => n + d[2], 0) + todayMistakes
+  const daysCounted = before.filter(d => d[1] > 0).length + (todayCounts > 0 ? 1 : 0)
+  const dayCounts = new Map(before.map(d => [d[0], d[1]] as [string, number]))
+  dayCounts.set(today, todayCounts)
+  const bestDay = p.bests.day
+  const beaten = !!bestDay && bestDay.key.slice(0, 10) !== today && todayCounts > bestDay.value
+  const bestLabel: Record<BestSpan, string> = { day: 'Best day', week: 'Best week', month: 'Best month' }
   const when: Record<BestSpan, (key: string) => string> = {
     day: key => day(key),
     week: weekRange,
     month: key => day(key, { month: 'short', year: 'numeric' }),
   }
+  const toBeat = bestDay && !beaten && todayCounts > 0 && bestDay.key.slice(0, 10) !== today ? bestDay.value - todayCounts + 1 : 0
   const ledger: LedgerRow[] = [
-    ...BEST_SPANS.flatMap(span => {
+    { key: 'today', label: 'Today', value: fmt(todayCounts), sub: toBeat > 0 ? `${fmt(toBeat)} to beat` : '', good: beaten, rank: todayRank },
+    { key: 'all', label: 'All time', value: fmt(allTime), sub: '', rank: s.rank },
+    ...BEST_SPANS.flatMap((span): LedgerRow[] => {
       const b = p.bests[span]
-      return b ? [{ key: span, value: fmt(b.value), sub: when[span](b.key), rank: data.bestRanks[span] }] : []
+      if (span === 'day' && beaten) return [{ key: span, label: bestLabel[span], value: fmt(todayCounts), sub: 'Today', good: true }]
+      return b ? [{ key: span, label: bestLabel[span], value: fmt(b.value), sub: when[span](b.key), rank: data.bestRanks[span] }] : []
     }),
-    ...(a.posts > 0 && a.mistakes > 0 ? [{ key: 'mistakes', value: fmt(a.mistakes), sub: `${((a.mistakes / a.posts) * 100).toFixed(1)}%`, bad: true }] : []),
-    ...(a.first && a.last ? [{ key: 'days', value: fmt(a.days), sub: `${day(a.first)} – ${day(a.last)}` }] : []),
+    ...(mistakes > 0 ? [{ key: 'mistakes', label: 'Mistakes', value: fmt(mistakes), sub: `${((mistakes / (mistakes + allTime)) * 100).toFixed(1)}%`, bad: true }] : []),
+    ...(a.first && a.last ? [{ key: 'days', label: 'Days counted', value: fmt(daysCounted), sub: `${day(a.first)} – ${day(todayCounts > 0 ? today : a.last)}` }] : []),
   ]
+  const liveMilestones = MILESTONE_KEYS.map((k, i) => (boardLive ? (mine?.[k] ?? 0) - (h.milestones.today[i] ?? 0) : 0))
   return (
     <div className="cgg-fade" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-        <span style={{ ...NUM, fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em' }}>#{s.rank}</span>
-        <span style={{ ...NUM, fontSize: 12, fontWeight: 700, color: 'var(--thread-muted)' }}>/{fmt(s.total)}</span>
-        <span style={{ flexGrow: 1 }} />
-        <span style={{ ...NUM, fontSize: 22, fontWeight: 900, color, textShadow: textHalo(me?.color, bg) }}>{fmt(s.count)}</span>
-      </div>
-      {(s.above || s.below) && <Gap s={s} me={counter} counters={counters} />}
-      <Pace counter={counter} threads={[thread]} color={color} />
       <Ledger rows={ledger} />
+      <Pace counter={counter} threads={[thread]} color={color} heading={<span style={LABEL}>Today</span>} />
+      <Section title="Activity"><Calendar days={dayCounts} today={today} color={color} /></Section>
+      <Section title="Milestones"><Milestones months={h.milestones.months} ranks={h.milestones.ranks} live={liveMilestones} today={today} color={color} /></Section>
+      <Section title="Personal bests"><Improvements splitPbs={h.splitPbs} getPbs={h.getPbs} days={[...dayCounts.entries()].sort((x, y) => x[0].localeCompare(y[0]))} color={color} /></Section>
       {a.hours.some(n => n > 0) && (
-        <Hours hours={a.hours} color={color} />
-      )}
-      {p.partners.length > 0 && (
-        <Partners partners={p.partners} counters={counters} />
+        <Section title="By hour"><Hours hours={a.hours} color={color} /></Section>
       )}
     </div>
   )

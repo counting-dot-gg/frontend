@@ -54,6 +54,8 @@ interface Props {
   onEnsurePageLoaded?: (page: number, selectedUserUUIDs: string[]) => void
   totalCount?: number
   onSelectedUsersChange?: (uuids: string[]) => void
+  hallControls?: React.ReactNode
+  compact?: boolean
   distributionStats?: DistributionStat[]
   hallOfSpeedRows?: HallRow[]
   percentile?: number
@@ -65,7 +67,7 @@ interface Props {
 
 const ROWS_PER_PAGE = 50
 const TIME_LINK: React.CSSProperties = { color: 'var(--primary)', fontWeight: 700, textDecoration: 'none' }
-const NARROW_CSS = '@media (max-width: 559px) { .st-wide { display: none; } .st-name { max-width: 150px; overflow: hidden; white-space: nowrap; } }'
+const NARROW_CSS = '@media (max-width: 559px) { .st-wide { display: none; } .st-name { max-width: 150px; overflow: hidden; white-space: nowrap; } } .st-compact .st-wide { display: none; } .st-compact td { white-space: nowrap; } .st-compact .st-name { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; } .st-compact tr:not(:hover) .st-mark { visibility: hidden; }'
 const DIST_CUTOFF_MS = 6 * 60 * 1000
 
 function normalizedTime(v: number) { return Number(v.toFixed(3)) }
@@ -293,6 +295,8 @@ export const SpeedTable = memo(function SpeedTable({
   onEnsurePageLoaded,
   totalCount,
   onSelectedUsersChange,
+  hallControls,
+  compact = false,
   distributionStats,
   hallOfSpeedRows,
   percentile,
@@ -426,14 +430,16 @@ export const SpeedTable = memo(function SpeedTable({
   const totalRows = totalCount ?? displayRanked.length
   const totalPages = Math.ceil(totalRows / ROWS_PER_PAGE)
 
-  const tdStyle: React.CSSProperties = { padding: '5px 8px', fontSize: 12, borderBottom: '1px solid rgb(var(--ink-rgb) / 0.04)', verticalAlign: 'middle' }
-  const thStyle: React.CSSProperties = { padding: '5px 8px', fontSize: 11, fontWeight: 600, color: '#666', textAlign: 'left', borderBottom: '1px solid rgb(var(--ink-rgb) / 0.08)', whiteSpace: 'nowrap' }
+  const showFlag = isSplitTable && (!compact || !!onToggleSplitFake)
+  const tdStyle: React.CSSProperties = { padding: compact ? '2px 6px' : '5px 8px', fontSize: 12, borderBottom: '1px solid rgb(var(--ink-rgb) / 0.04)', verticalAlign: 'middle' }
+  const thStyle: React.CSSProperties = { padding: compact ? '3px 6px' : '5px 8px', fontSize: 11, fontWeight: 600, color: '#666', textAlign: 'left', borderBottom: '1px solid rgb(var(--ink-rgb) / 0.08)', whiteSpace: 'nowrap' }
 
   return (
-    <div>
+    <div className={compact ? 'st-compact' : undefined}>
       <style>{NARROW_CSS}</style>
       {totalRows === 0 && (
         <>
+          {hallControls && <div style={{ marginBottom: 8 }}>{hallControls}</div>}
           <div style={{ maxWidth: 480, marginBottom: 8 }}>
             <CounterFilter counters={counters} selectedUUIDs={selectedFilterUUIDs} onChange={handleFilterChange} />
           </div>
@@ -443,7 +449,10 @@ export const SpeedTable = memo(function SpeedTable({
 
       {totalRows > 0 && (
         <>
-          <div style={{ fontSize: 12, fontWeight: 600, color: '#aaa', marginBottom: 6 }}>Hall of Speed</div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>Hall of Speed</span>
+            {hallControls}
+          </div>
           <div style={{ overflowX: 'auto', marginBottom: 20 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
@@ -454,7 +463,7 @@ export const SpeedTable = memo(function SpeedTable({
                   <th className="st-wide" style={thStyle}>Start</th>
                   <th className="st-wide" style={thStyle}>End</th>
                   <th className="st-wide" style={thStyle}>Partners</th>
-                  {isSplitTable && <th style={thStyle}>Flag</th>}
+                  {showFlag && <th style={thStyle}>{compact ? '' : 'Flag'}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -466,26 +475,27 @@ export const SpeedTable = memo(function SpeedTable({
                     <tr key={row.counter}>
                       <td style={tdStyle}>{row.rank}</td>
                       <td className="st-name" style={tdStyle}>{c ? <CounterCell counter={c} /> : <Unknown />}</td>
-                      <td style={{ ...tdStyle, fontFamily: 'monospace' }}><a href={getReplayHref(threadName, row.obj)} style={TIME_LINK}>{formatClockTime(row.obj.time)}</a></td>
-                      <td className="st-wide" style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
+                      <td style={{ ...tdStyle, fontVariantNumeric: 'tabular-nums' }}><a href={getReplayHref(threadName, row.obj)} style={TIME_LINK}>{formatClockTime(row.obj.time)}</a></td>
+                      <td className="st-wide" style={{ ...tdStyle, fontVariantNumeric: 'tabular-nums', fontSize: 11 }}>
                         <a href={`/thread/${threadName}/${row.obj.start}`} style={{ color: '#aaa' }}>
                           {boundaryLabel(row.obj.startCount, countFormat, validationType)}
                         </a>
                       </td>
-                      <td className="st-wide" style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
+                      <td className="st-wide" style={{ ...tdStyle, fontVariantNumeric: 'tabular-nums', fontSize: 11 }}>
                         <a href={`/thread/${threadName}/${row.obj.end}`} style={{ color: '#aaa' }}>
                           {boundaryLabel(row.obj.endCount, countFormat, validationType)}
                         </a>
                       </td>
                       <td className="st-wide" style={tdStyle}><CountersCell uuids={partners} counters={counters} /></td>
-                      {isSplitTable && (
+                      {showFlag && (
                         <td style={tdStyle}>
-                          <span style={{ color: row.obj.isFake ? 'var(--danger)' : 'var(--success-ink)', fontSize: 11 }}>{row.obj.isFake ? 'Fake' : 'Real'}</span>
+                          {!compact && <span style={{ color: row.obj.isFake ? 'var(--danger)' : 'var(--success-ink)', fontSize: 11 }}>{row.obj.isFake ? 'Fake' : 'Real'}</span>}
                           {canToggle(row.obj) && onToggleSplitFake && (
                             <button
+                              className="st-mark"
                               disabled={pendingKeys.has(key)}
                               onClick={() => toggleFake(row.obj.start, row.obj.end, Boolean(row.obj.isFake))}
-                              style={{ marginLeft: 6, padding: '1px 6px', fontSize: 10, borderRadius: 4, border: '1px solid rgb(var(--ink-rgb) / 0.15)', background: 'transparent', color: '#888', cursor: 'pointer' }}
+                              style={{ marginLeft: compact ? 0 : 6, padding: '1px 6px', fontSize: 10, borderRadius: 4, border: '1px solid rgb(var(--ink-rgb) / 0.15)', background: 'transparent', color: '#888', cursor: 'pointer' }}
                             >
                               {pendingKeys.has(key) ? '…' : row.obj.isFake ? 'Mark real' : 'Mark fake'}
                             </button>
@@ -528,7 +538,7 @@ export const SpeedTable = memo(function SpeedTable({
                   <th className="st-wide" style={thStyle}>Start</th>
                   <th className="st-wide" style={thStyle}>End</th>
                   <th style={thStyle}>Counters</th>
-                  {isSplitTable && <th style={thStyle}>Flag</th>}
+                  {showFlag && <th style={thStyle}>{compact ? '' : 'Flag'}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -537,26 +547,27 @@ export const SpeedTable = memo(function SpeedTable({
                   return (
                     <tr key={row.uuid ?? `${key}_${idx}`}>
                       <td style={tdStyle}>{row.rank}</td>
-                      <td style={{ ...tdStyle, fontFamily: 'monospace' }}><a href={getReplayHref(threadName, row)} style={TIME_LINK}>{formatClockTime(row.time)}</a></td>
-                      <td className="st-wide" style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
+                      <td style={{ ...tdStyle, fontVariantNumeric: 'tabular-nums' }}><a href={getReplayHref(threadName, row)} style={TIME_LINK}>{formatClockTime(row.time)}</a></td>
+                      <td className="st-wide" style={{ ...tdStyle, fontVariantNumeric: 'tabular-nums', fontSize: 11 }}>
                         <a href={`/thread/${threadName}/${row.start}`} style={{ color: '#aaa' }}>
                           {boundaryLabel(row.startCount, countFormat, validationType)}
                         </a>
                       </td>
-                      <td className="st-wide" style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 11 }}>
+                      <td className="st-wide" style={{ ...tdStyle, fontVariantNumeric: 'tabular-nums', fontSize: 11 }}>
                         <a href={`/thread/${threadName}/${row.end}`} style={{ color: '#aaa' }}>
                           {boundaryLabel(row.endCount, countFormat, validationType)}
                         </a>
                       </td>
-                      <td style={tdStyle}><CountersCell uuids={row.qualifiedCounters} counters={counters} /></td>
-                      {isSplitTable && (
+                      <td className="st-name" style={tdStyle}><CountersCell uuids={row.qualifiedCounters} counters={counters} /></td>
+                      {showFlag && (
                         <td style={tdStyle}>
-                          <span style={{ color: row.isFake ? 'var(--danger)' : 'var(--success-ink)', fontSize: 11 }}>{row.isFake ? 'Fake' : 'Real'}</span>
+                          {!compact && <span style={{ color: row.isFake ? 'var(--danger)' : 'var(--success-ink)', fontSize: 11 }}>{row.isFake ? 'Fake' : 'Real'}</span>}
                           {canToggle(row) && onToggleSplitFake && (
                             <button
+                              className="st-mark"
                               disabled={pendingKeys.has(key)}
                               onClick={() => toggleFake(row.start, row.end, Boolean(row.isFake))}
-                              style={{ marginLeft: 6, padding: '1px 6px', fontSize: 10, borderRadius: 4, border: '1px solid rgb(var(--ink-rgb) / 0.15)', background: 'transparent', color: '#888', cursor: 'pointer' }}
+                              style={{ marginLeft: compact ? 0 : 6, padding: '1px 6px', fontSize: 10, borderRadius: 4, border: '1px solid rgb(var(--ink-rgb) / 0.15)', background: 'transparent', color: '#888', cursor: 'pointer' }}
                             >
                               {pendingKeys.has(key) ? '…' : row.isFake ? 'Mark real' : 'Mark fake'}
                             </button>

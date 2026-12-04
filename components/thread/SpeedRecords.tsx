@@ -5,6 +5,7 @@ import type { CounterInfo } from '@/lib/counterUtils'
 import { Spinner } from '@/components/stats/StatsUI'
 import { SpeedTable, type SpeedRecord } from '@/components/stats/SpeedTable'
 import { API } from '@/lib/apiBase'
+import Segmented from '@/components/stats/Segmented'
 
 interface DistributionStat {
   uuid: string
@@ -55,65 +56,20 @@ async function fetchPage(thread: string, type: Kind, solo: boolean, uuids: strin
 }
 
 type Kind = 'splitSpeed' | 'speed'
-type ViewMode = 'all' | 'real_only' | 'fake_only'
 
 const KINDS: { value: Kind; label: string }[] = [{ value: 'splitSpeed', label: 'Splits' }, { value: 'speed', label: 'Gets' }]
-const MODES: { value: ViewMode; label: string }[] = [{ value: 'all', label: 'All' }, { value: 'real_only', label: 'Real only' }, { value: 'fake_only', label: 'Fake only' }]
 
-export function Chips<T extends string | boolean>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
-  return (
-    <div role="radiogroup" style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-      {options.map(o => {
-        const on = o.value === value
-        return (
-          <button
-            key={String(o.value)}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            onClick={() => onChange(o.value)}
-            style={{
-              padding: '3px 10px', borderRadius: 10, fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap',
-              border: `1px solid ${on ? 'var(--thread-accent)' : 'var(--thread-line)'}`,
-              background: on ? 'var(--thread-accent-soft)' : 'transparent',
-              color: on ? 'var(--thread-accent)' : 'var(--thread-muted)',
-            }}
-          >
-            {o.label}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-function pick<T>(mode: ViewMode, all: T, real: T, fake: T): T {
-  return mode === 'all' ? all : mode === 'fake_only' ? fake : real
-}
-
-function useVisible() {
-  const ref = useRef<HTMLDivElement>(null)
-  const [seen, setSeen] = useState(false)
-  useEffect(() => {
-    const el = ref.current
-    if (!el || seen) return
-    const io = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) setSeen(true) }, { rootMargin: '200px 0px' })
-    io.observe(el)
-    return () => io.disconnect()
-  }, [seen])
-  return { ref, seen }
-}
-
-export default function SpeedRecords({ threadName, validationType, doubleThread = false, userRoles = [], viewerUUID }: {
+export default function SpeedRecords({ active, threadName, validationType, doubleThread = false, userRoles = [], viewerUUID }: {
+  active: boolean
   threadName: string
   validationType?: string
   doubleThread?: boolean
   userRoles?: string[]
   viewerUUID?: string
 }) {
-  const { ref, seen } = useVisible()
+  const [open, setOpen] = useState(active)
+  if (active && !open) setOpen(true)
   const [kind, setKind] = useState<Kind>('splitSpeed')
-  const [mode, setMode] = useState<ViewMode>('real_only')
   const [solo, setSolo] = useState(doubleThread)
   const [selected, setSelected] = useState<string[]>([])
   const [data, setData] = useState<SpeedData>(EMPTY)
@@ -148,13 +104,13 @@ export default function SpeedRecords({ threadName, validationType, doubleThread 
   const key = `${kind}|${solo}|${selected.join(',')}`
 
   useEffect(() => {
-    if (!seen) return
+    if (!open) return
     let live = true
     const n = ++seq.current
     fetchPage(threadName, kind, solo, selected, 0)
       .then(d => { if (live && d && n === seq.current) apply(d, 0, `${kind}|${solo}|${selected.join(',')}`) })
     return () => { live = false }
-  }, [seen, threadName, kind, solo, selected, apply])
+  }, [open, threadName, kind, solo, selected, apply])
 
   const loadMore = (offset: number) => {
     const n = ++seq.current
@@ -165,9 +121,8 @@ export default function SpeedRecords({ threadName, validationType, doubleThread 
   }
 
   const records = useMemo(() => {
-    if (mode === 'all') return data.records
-    return data.records.filter(r => (mode === 'fake_only' ? r.isFake : !r.isFake))
-  }, [data.records, mode])
+    return data.records.filter(r => !r.isFake)
+  }, [data.records])
 
   const toggleFake = async ({ start, end, isFake }: { start: string; end: string; isFake: boolean }) => {
     await fetch(`${API}/api/thread/stats/markSplitFake`, {
@@ -179,17 +134,18 @@ export default function SpeedRecords({ threadName, validationType, doubleThread 
 
   const splits = kind === 'splitSpeed'
   const loaded = loadedFor === key
-  const loading = seen && !loaded
+  const loading = open && !loaded
+
+  const controls = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      <Segmented compact options={KINDS} value={kind} onChange={setKind} />
+      {doubleThread && <Segmented compact options={[{ value: true, label: 'Solo' }, { value: false, label: 'Any' }]} value={solo} onChange={setSolo} />}
+    </div>
+  )
 
   return (
-    <div ref={ref} style={{ padding: '16px 16px 8px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 15, fontWeight: 800, color: 'var(--thread-ink)' }}>Records</span>
-        <Chips options={KINDS} value={kind} onChange={setKind} />
-        <Chips options={MODES} value={mode} onChange={setMode} />
-        {doubleThread && <Chips options={[{ value: true, label: 'Solo' }, { value: false, label: 'Any' }]} value={solo} onChange={setSolo} />}
-      </div>
-      {loading ? <Spinner /> : !loaded ? null : (
+    <div style={{ display: active ? 'flex' : 'none', padding: '12px 16px 8px', flexDirection: 'column', gap: 10 }}>
+      {loading ? <>{controls}<Spinner /></> : !loaded ? null : (
         <SpeedTable
           speed={records}
           threadName={threadName}
@@ -208,8 +164,10 @@ export default function SpeedRecords({ threadName, validationType, doubleThread 
           }}
           onSelectedUsersChange={setSelected}
           totalCount={data.total}
-          distributionStats={pick(mode, data.distributionStats, data.distributionStatsRealOnly, data.distributionStatsFakeOnly)}
-          hallOfSpeedRows={pick(mode, data.hallOfSpeed, data.hallOfSpeedRealOnly, data.hallOfSpeedFakeOnly)}
+          distributionStats={data.distributionStatsRealOnly}
+          hallControls={controls}
+          compact
+          hallOfSpeedRows={data.hallOfSpeedRealOnly}
         />
       )}
     </div>

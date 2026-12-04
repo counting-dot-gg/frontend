@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import Link from 'next/link'
 import type { Socket } from 'socket.io-client'
 import { API } from '@/lib/apiBase'
@@ -10,6 +10,8 @@ import { ColumnHeader, ColumnsMenu } from '@/components/ui/ColumnHeaders'
 import { getReplayHref, type SpeedRecord } from '@/components/stats/SpeedTable'
 import { Bar, SkeletonStyles } from '@/components/Skeleton'
 import SpeedRecords from './SpeedRecords'
+import WideTabs from './WideTabs'
+import { secs } from '@/lib/speedTime'
 import { useThreadStats } from '@/lib/threadStatsStore'
 import { dayStart, useEasternDay } from '@/lib/easternDay'
 import { groupByGet, isGet, lastFinished, type GetGroup, type Run, type SplitEntry } from './speedFeed'
@@ -62,20 +64,8 @@ const IDLE_MS = 60_000
 const TICK_MS = 100
 const DEFAULT_AVATAR = 'https://cdn.discordapp.com/embed/avatars/0.png'
 
-const mono: CSSProperties = { fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }
+const mono: CSSProperties = { fontFamily: 'var(--font-sans)', fontVariantNumeric: 'tabular-nums' }
 const LINK: CSSProperties = { textDecoration: 'underline', textDecorationStyle: 'dotted', textDecorationColor: 'var(--thread-line)', textUnderlineOffset: 3 }
-
-function secs(ms: number) {
-  const s = ms / 1000
-  if (s < 60) return s.toFixed(2)
-  if (s < 3600) {
-    const m = Math.floor(s / 60)
-    return `${m}:${(s - m * 60).toFixed(2).padStart(5, '0')}`
-  }
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s - h * 3600) / 60)
-  return `${h}:${String(m).padStart(2, '0')}:${(s - h * 3600 - m * 60).toFixed(0).padStart(2, '0')}`
-}
 
 function rate(cps: number) {
   return cps < 0.01 ? '—' : cps.toFixed(2)
@@ -422,6 +412,10 @@ function cell(key: string, r: Row, { bests, loading, surface }: Ctx) {
 
 function Line({ r, shown, ctx, open, onToggle }: { r: Row; shown: string[]; ctx: Ctx; open?: boolean; onToggle?: () => void }) {
   const tint = r.get && open ? 'var(--thread-accent-soft)' : undefined
+  const toggles = r.get && !!onToggle
+  const onRowClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (!(e.target as HTMLElement).closest('a')) onToggle?.()
+  }
   const number = (
     <span style={{ ...mono, fontSize: r.get ? 13 : 12, fontWeight: r.get ? 800 : 400, color: r.get || r.live ? 'var(--thread-ink)' : 'var(--thread-muted)', paddingLeft: r.get ? 0 : 12, whiteSpace: 'nowrap' }}>
       {r.number ? shownNumber(r.number) : ''}
@@ -429,15 +423,17 @@ function Line({ r, shown, ctx, open, onToggle }: { r: Row; shown: string[]; ctx:
   )
   return (
     <div
+      onClick={toggles ? onRowClick : undefined}
       style={{
+        cursor: toggles ? 'pointer' : undefined,
         display: 'grid', gridTemplateColumns: template(shown), alignItems: 'center', columnGap: GAP,
         padding: `${r.get ? 8 : 5}px ${PAD}px ${r.get ? 8 : 5}px 0`, background: tint,
         borderBottom: r.live && !r.get ? 'none' : '1px solid var(--thread-line)',
       }}
     >
       <span style={{ position: 'sticky', left: 0, zIndex: 1, alignSelf: 'stretch', display: 'flex', alignItems: 'center', paddingLeft: PAD, background: ctx.pin ? (tint ? `linear-gradient(${tint}, ${tint}), ${ctx.pin}` : ctx.pin) : undefined }}>
-        {r.get && onToggle
-          ? <button type="button" onClick={onToggle} aria-expanded={open} style={{ padding: 0, background: 'none', border: 'none', font: 'inherit', textAlign: 'left', cursor: 'pointer' }}>{number}</button>
+        {toggles
+          ? <button type="button" aria-expanded={open} style={{ padding: 0, background: 'none', border: 'none', font: 'inherit', textAlign: 'left', cursor: 'pointer' }}>{number}</button>
           : number}
       </span>
       {withSpacer(shown, shown.map(k => cell(k, r, ctx)))}
@@ -486,18 +482,27 @@ function matchesPb(today: Best | null, pb: Best | null, higherIsBetter: boolean)
 const LABEL: CSSProperties = { fontSize: 12, fontWeight: 700, color: 'var(--thread-ink)' }
 const HEADING: CSSProperties = { fontSize: 11, color: 'var(--thread-muted)' }
 
-function BestsBlock({ bests, loading, people, surface, withToday }: { bests: Bests; loading: boolean; people: (u: string) => Person; surface: string; withToday: boolean }) {
+function shortDay(day: string) {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+}
+
+type View = 'runs' | 'records'
+const VIEWS: { value: View; label: string }[] = [{ value: 'runs', label: 'Runs' }, { value: 'records', label: 'Records' }]
+
+function BestsBlock({ bests, loading, people, surface, dayLabel }: { bests: Bests; loading: boolean; people: (u: string) => Person; surface: string; dayLabel?: string }) {
   const rows: [string, Best | null, Best | null, Best | null, boolean][] = [
     ['Split', bests.splitToday, bests.splitPb, bests.splitRecord, false],
     ['Get', bests.getToday, bests.getPb, bests.getRecord, false],
     ['Hour', bests.hourToday, bests.hourPb, bests.hourRecord, true],
   ]
+  const withToday = !!dayLabel
   const columns = withToday ? '44px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr)' : '44px minmax(0, 1fr) minmax(0, 1.5fr)'
   return (
     <div style={{ display: 'grid', gridTemplateColumns: columns, alignItems: 'center', gap: '4px 10px', padding: `0 ${PAD}px 8px`, borderBottom: '1px solid var(--thread-line)' }}>
       {loading && <SkeletonStyles />}
       <span />
-      {withToday && <span style={HEADING}>Today</span>}
+      {withToday && <span style={HEADING}>{dayLabel}</span>}
       <span style={HEADING}>PB</span>
       <span style={HEADING}>WR</span>
       {rows.map(([label, today, pb, wr, higher]) => (
@@ -525,6 +530,7 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
   const shown = cols.shown
   const day = useEasternDay()
   const todayStart = useMemo(() => dayStart(day), [day])
+  const dayLabel = isLoggedIn && viewerUUID ? `${shortDay(day)} PB` : undefined
   const { dailyHOC } = useThreadStats()
   const savedBests = useBests(threadName, threadUUID, isLoggedIn ? viewerUUID : undefined, todayStart)
   const loading = savedBests == null
@@ -539,6 +545,7 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
   const isOpen = (key: string, byDefault: boolean) => opened.get(key) ?? byDefault
   const toggle = (key: string, byDefault: boolean) => setOpened(m => new Map(m).set(key, !isOpen(key, byDefault)))
   const [scrolled, setScrolled] = useState(false)
+  const [view, setView] = useState<View>('runs')
 
   const uuids = useMemo(() => {
     const all = new Set<string>()
@@ -565,70 +572,80 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
   const currentOpen = isOpen(currentNumber, true)
   const viewerIn = !!viewerUUID && (live?.who.includes(viewerUUID) ?? false)
 
-  const records = <SpeedRecords threadName={threadName} validationType={validationType} doubleThread={doubleThread} userRoles={userRoles} viewerUUID={isLoggedIn ? viewerUUID : undefined} />
+  const tabs = <WideTabs options={VIEWS} value={view} onChange={setView} />
+  const records = (
+    <>
+      {view === 'records' && <div style={{ paddingTop: 10 }}><BestsBlock bests={bests} loading={loading} people={people} surface={surface} dayLabel={dayLabel} /></div>}
+      <SpeedRecords active={view === 'records'} threadName={threadName} validationType={validationType} doubleThread={doubleThread} userRoles={userRoles} viewerUUID={isLoggedIn ? viewerUUID : undefined} />
+    </>
+  )
 
   if (!splits.length) {
     return (
-      <div ref={ref} style={{ flex: 1, overflowY: 'auto', padding: '10px 0' }}>
-        <BestsBlock bests={bests} loading={loading} people={people} surface={surface} withToday={isLoggedIn && !!viewerUUID} />
-        <div style={{ padding: `12px ${PAD}px`, fontSize: 12, color: 'var(--thread-muted)' }}>No splits yet</div>
+      <div ref={ref} style={{ flex: 1, overflowY: 'auto', paddingBottom: 10 }}>
+        {tabs}
+        {view === 'runs' && <div style={{ padding: `12px ${PAD}px`, fontSize: 12, color: 'var(--thread-muted)' }}>No splits yet</div>}
         {records}
       </div>
     )
   }
 
   return (
-    <div ref={ref} style={{ flex: 1, overflowY: 'auto', padding: '10px 0' }}>
-      <BestsBlock bests={bests} loading={loading} people={people} surface={surface} withToday={isLoggedIn && !!viewerUUID} />
-      <div style={{ overflowX: 'auto', background: surface }} onScroll={e => setScrolled(e.currentTarget.scrollLeft > 0)}>
-        <div style={{ width: 'max-content', minWidth: '100%' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: template(shown), alignItems: 'center', columnGap: GAP, padding: `8px ${PAD}px 4px 0`, fontSize: 11, color: 'var(--thread-muted)', borderBottom: '1px solid var(--thread-line)' }}>
-            <span style={{ position: 'sticky', left: 0, zIndex: 1, background: ctx.pin, paddingLeft: PAD }}>Count</span>
-            {withSpacer(shown, shown.map((k, i) => (
-              <ColumnHeader
-                key={k}
-                label={HEAD[k]}
-                column={cols.all.find(c => c.key === k)!}
-                index={i}
-                count={shown.length}
-                align={k === 'who' ? 'left' : 'right'}
-                onShift={dir => cols.shift(k, dir)}
-                onHide={() => cols.setOn(k, false)}
-              />
-            )))}
-            <ColumnsMenu columns={cols.all} onToggle={cols.setOn} />
+    <div ref={ref} style={{ flex: 1, overflowY: 'auto', paddingBottom: 10 }}>
+      {tabs}
+      {view === 'runs' && (
+        <div>
+        <div style={{ overflowX: 'auto', background: surface }} onScroll={e => setScrolled(e.currentTarget.scrollLeft > 0)}>
+          <div style={{ width: 'max-content', minWidth: '100%' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: template(shown), alignItems: 'center', columnGap: GAP, padding: `8px ${PAD}px 4px 0`, fontSize: 11, color: 'var(--thread-muted)', borderBottom: '1px solid var(--thread-line)' }}>
+              <span style={{ position: 'sticky', left: 0, zIndex: 1, background: ctx.pin, paddingLeft: PAD }}>Count</span>
+              {withSpacer(shown, shown.map((k, i) => (
+                <ColumnHeader
+                  key={k}
+                  label={HEAD[k]}
+                  column={cols.all.find(c => c.key === k)!}
+                  index={i}
+                  count={shown.length}
+                  align={k === 'who' ? 'left' : 'right'}
+                  onShift={dir => cols.shift(k, dir)}
+                  onHide={() => cols.setOn(k, false)}
+                />
+              )))}
+              <ColumnsMenu columns={cols.all} onToggle={cols.setOn} />
+            </div>
+            {(live || current.splits.length > 0) && <Line
+              r={{ ...toRow({ number: currentNumber, ms: getMs, counts: getCounts, counters: [], prev: null }, true), live: !!live?.active, projected: getProjected, you: viewerIn || current.splits.some(s => !!viewerUUID && s.counters.includes(viewerUUID)) }}
+              shown={shown}
+              ctx={ctx}
+              open={currentOpen}
+              onToggle={() => toggle(currentNumber, true)}
+            />}
+            {currentOpen && live && finished?.validCountNumber != null && (
+              <>
+                <Line
+                  r={{ ...toRow({ number: live.text, ms: liveMs, counts: liveCounts, counters: live.who, prev: null }, false), live: true, projected: splitProjected, you: viewerIn }}
+                  shown={shown}
+                  ctx={ctx}
+                />
+                <Progress counts={liveCounts} of={countsPerSplit} ahead={splitProjected == null || bests.splitPb == null ? null : splitProjected < bests.splitPb.ms} />
+              </>
+            )}
+            {currentOpen && current.splits.map((s, i) => <Line key={`c${i}-${s.number}`} r={toRow(s, false)} shown={shown} ctx={ctx} />)}
+            {older.map((g, i) => {
+              const head = g.head!
+              const open = isOpen(head.number, false)
+              const whoAll = [...new Set(g.splits.flatMap(s => s.counters))]
+              return (
+                <Fragment key={`g${i}-${head.number}`}>
+                  <Line r={{ ...toRow({ ...head, counters: open ? [] : head.counters.length ? head.counters : whoAll }, true), you: !!viewerUUID && (head.counters.includes(viewerUUID) || whoAll.includes(viewerUUID)) }} shown={shown} ctx={ctx} open={open} onToggle={() => toggle(head.number, false)} />
+                  {open && g.splits.map((s, j) => <Line key={`g${i}s${j}-${s.number}`} r={toRow(s, false)} shown={shown} ctx={ctx} />)}
+                </Fragment>
+              )
+            })}
           </div>
-          {(live || current.splits.length > 0) && <Line
-            r={{ ...toRow({ number: currentNumber, ms: getMs, counts: getCounts, counters: [], prev: null }, true), live: !!live?.active, projected: getProjected, you: viewerIn || current.splits.some(s => !!viewerUUID && s.counters.includes(viewerUUID)) }}
-            shown={shown}
-            ctx={ctx}
-            open={currentOpen}
-            onToggle={() => toggle(currentNumber, true)}
-          />}
-          {currentOpen && live && finished?.validCountNumber != null && (
-            <>
-              <Line
-                r={{ ...toRow({ number: live.text, ms: liveMs, counts: liveCounts, counters: live.who, prev: null }, false), live: true, projected: splitProjected, you: viewerIn }}
-                shown={shown}
-                ctx={ctx}
-              />
-              <Progress counts={liveCounts} of={countsPerSplit} ahead={splitProjected == null || bests.splitPb == null ? null : splitProjected < bests.splitPb.ms} />
-            </>
-          )}
-          {currentOpen && current.splits.map((s, i) => <Line key={`c${i}-${s.number}`} r={toRow(s, false)} shown={shown} ctx={ctx} />)}
-          {older.map((g, i) => {
-            const head = g.head!
-            const open = isOpen(head.number, false)
-            const whoAll = [...new Set(g.splits.flatMap(s => s.counters))]
-            return (
-              <Fragment key={`g${i}-${head.number}`}>
-                <Line r={{ ...toRow({ ...head, counters: open ? [] : head.counters.length ? head.counters : whoAll }, true), you: !!viewerUUID && (head.counters.includes(viewerUUID) || whoAll.includes(viewerUUID)) }} shown={shown} ctx={ctx} open={open} onToggle={() => toggle(head.number, false)} />
-                {open && g.splits.map((s, j) => <Line key={`g${i}s${j}-${s.number}`} r={toRow(s, false)} shown={shown} ctx={ctx} />)}
-              </Fragment>
-            )
-          })}
         </div>
-      </div>
+        </div>
+      )}
       {records}
     </div>
   )

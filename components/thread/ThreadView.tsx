@@ -296,6 +296,7 @@ export interface DailyHOCEntry {
   assists?: number
   palindromes?: number
   repdigits?: number
+  mistakes?: number
   hourAt?: number
   hour?: number
   bestHour?: number
@@ -752,7 +753,7 @@ function SidebarPanel({
               style={{
                 display: 'inline-flex', alignItems: 'baseline', gap: 5,
                 fontSize: 13, color: statusColor, fontWeight: 600,
-                fontFamily: 'monospace', flexShrink: 0,
+                fontFamily: 'var(--font-sans)', flexShrink: 0,
               }}
             >
               {!regional.owner?.movable && (
@@ -1580,6 +1581,15 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
           if (i === -1) return [...prev, withHour({ counter: lc as CounterInfo, counts: 1 }, at)]
           const next = prev.slice()
           next[i] = withHour({ ...next[i], counter: lc as CounterInfo, counts: next[i].counts + 1 }, at)
+          return next
+        })
+      } else if (data.post?.isCount && !data.post?.isDeleted && data.counter) {
+        const lc = data.counter
+        threadStats.setDailyHOC(prev => {
+          const i = prev.findIndex(e => e.counter?.uuid === lc.uuid)
+          if (i === -1) return [...prev, { counter: lc as CounterInfo, counts: 0, mistakes: 1 }]
+          const next = prev.slice()
+          next[i] = { ...next[i], mistakes: (next[i].mistakes ?? 0) + 1 }
           return next
         })
       }
