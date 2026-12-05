@@ -17,23 +17,40 @@ export type Grain = 'all' | 'day' | 'week' | 'month' | 'year'
 const fmt = (n: number) => n.toLocaleString()
 const compact = (n: number) => Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
 
+const RETRY_MS = 10_000
+const ATTEMPTS = 3
+const KEEP_MS = 60_000
+const responses = new Map<string, Promise<unknown>>()
+
+function post(url: string, body: string): Promise<unknown> {
+  const key = `${url}|${body}`
+  const known = responses.get(key)
+  if (known) return known
+  const made = fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body })
+    .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+  responses.set(key, made)
+  made.then(() => setTimeout(() => responses.delete(key), KEEP_MS), () => responses.delete(key))
+  return made
+}
+
 function usePost<T>(path: string, body: object | null): { data: T | null; failed: boolean } {
   const key = body ? JSON.stringify(body) : ''
   const [state, setState] = useState<{ key: string; data: T | null; failed: boolean }>({ key: '', data: null, failed: false })
   useEffect(() => {
     if (!key) return
-    const ctrl = new AbortController()
-    fetch(`${API}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      signal: ctrl.signal,
-      body: key,
-    })
-      .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((data: T) => setState({ key, data, failed: false }))
-      .catch(() => { if (!ctrl.signal.aborted) setState({ key, data: null, failed: true }) })
-    return () => ctrl.abort()
+    let live = true
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const attempt = (n: number) => {
+      post(`${API}${path}`, key)
+        .then(data => { if (live) setState({ key, data: data as T, failed: false }) })
+        .catch(() => {
+          if (!live) return
+          if (n + 1 < ATTEMPTS) retry = setTimeout(() => attempt(n + 1), RETRY_MS)
+          else setState({ key, data: null, failed: true })
+        })
+    }
+    attempt(0)
+    return () => { live = false; clearTimeout(retry) }
   }, [path, key])
   return state.key === key ? state : { data: null, failed: false }
 }
@@ -398,7 +415,7 @@ export function CountTrend({ uuid, color }: { uuid: string; color: string }) {
   const casing = lineCasing(color, useThemeBackground())
   const { data, failed } = usePost<{ rows: [string, number, number][] }>(detailPath, { counter: uuid, kind: 'ranks', grain: 'all' })
   const rows = useMemo(() => (data?.rows ?? []).map(([k, , count]) => ({ k, count })), [data])
-  if (failed) return null
+  if (failed) return <Failed />
   if (!data) return <Placeholder height={130} />
   return (
     <ResponsiveContainer width="100%" height={130}>
@@ -452,7 +469,7 @@ export function RatioTrend({ uuid, ratio, color }: { uuid: string; ratio: RatioK
 
 export function RankTrend({ uuid, color }: { uuid: string; color: string }) {
   const { data, failed } = usePost<{ rows: [string, number, number][] }>(detailPath, { counter: uuid, kind: 'ranks', grain: 'all' })
-  if (failed) return null
+  if (failed) return <Failed />
   return data ? <RankLine rows={data.rows} grain="month" cumulative color={color} height={130} /> : <Placeholder height={130} />
 }
 

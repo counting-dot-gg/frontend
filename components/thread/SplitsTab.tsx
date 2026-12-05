@@ -58,6 +58,8 @@ const COLUMNS: ColumnDef[] = [
 const HEAD: Record<string, string> = { who: 'Counters', cps: 'c/s', pb: '±PB', record: '±WR', prev: '±Prev', mspc: 'ms/c', clock: 'Finished', time: 'Time' }
 const WIDTH: Record<string, string> = { who: '76px', cps: '44px', pb: '48px', record: '52px', prev: '50px', mspc: '44px', clock: '64px', time: '68px' }
 const COUNT_WIDTH = 92
+const COUNT_WIDTH_MAX = 170
+const COUNT_CHAR_PX = 6.5
 const GAP = 8
 const PAD = 12
 const IDLE_MS = 60_000
@@ -79,10 +81,15 @@ function shownNumber(raw: string) {
   return /^\d+$/.test(raw) ? Number(raw).toLocaleString() : raw
 }
 
-function template(shown: string[]) {
+function template(shown: string[], countWidth: number) {
   const cols = shown.map(k => WIDTH[k])
   cols.splice(shown[0] === 'who' ? 1 : 0, 0, 'minmax(0, 1fr)')
-  return [`${COUNT_WIDTH + PAD}px`, ...cols, '14px'].join(' ')
+  return [`${countWidth + PAD}px`, ...cols, '14px'].join(' ')
+}
+
+function countWidthFor(numbers: string[]) {
+  const longest = Math.max(0, ...numbers.map(n => shownNumber(n).length))
+  return Math.round(Math.min(COUNT_WIDTH_MAX, Math.max(COUNT_WIDTH, longest * COUNT_CHAR_PX)))
 }
 
 function withSpacer(shown: string[], cells: ReactNode[]) {
@@ -388,7 +395,7 @@ interface Row extends Run {
   who: Person[]
 }
 
-interface Ctx { bests: Bests; loading: boolean; surface: string; pin?: string }
+interface Ctx { bests: Bests; loading: boolean; surface: string; pin?: string; countWidth: number }
 
 function cell(key: string, r: Row, { bests, loading, surface }: Ctx) {
   const pb = (r.get ? bests.getPb : bests.splitPb)?.ms ?? null
@@ -421,7 +428,7 @@ function Line({ r, shown, ctx, open, onToggle }: { r: Row; shown: string[]; ctx:
     if (!(e.target as HTMLElement).closest('a')) onToggle?.()
   }
   const number = (
-    <span style={{ ...mono, fontSize: r.get ? 13 : 12, fontWeight: r.get ? 800 : 400, color: r.get || r.live ? 'var(--thread-ink)' : 'var(--thread-muted)', paddingLeft: r.get ? 0 : 12, whiteSpace: 'nowrap' }}>
+    <span style={{ ...mono, fontSize: r.get ? 13 : 12, fontWeight: r.get ? 800 : 400, color: r.get || r.live ? 'var(--thread-ink)' : 'var(--thread-muted)', paddingLeft: r.get ? 0 : 12, minWidth: 0, overflowWrap: 'break-word', lineHeight: 1.25 }}>
       {r.number ? shownNumber(r.number) : ''}
     </span>
   )
@@ -430,7 +437,7 @@ function Line({ r, shown, ctx, open, onToggle }: { r: Row; shown: string[]; ctx:
       onClick={toggles ? onRowClick : undefined}
       style={{
         cursor: toggles ? 'pointer' : undefined,
-        display: 'grid', gridTemplateColumns: template(shown), alignItems: 'center', columnGap: GAP,
+        display: 'grid', gridTemplateColumns: template(shown, ctx.countWidth), alignItems: 'center', columnGap: GAP,
         padding: `${r.get ? 8 : 5}px ${PAD}px ${r.get ? 8 : 5}px 0`, background: tint,
         borderBottom: r.live && !r.get ? 'none' : '1px solid var(--thread-line)',
       }}
@@ -560,7 +567,8 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
   }, [splits, bests, live?.who])
   const people = usePeople(uuids)
 
-  const ctx: Ctx = { bests, loading, surface, pin: scrolled ? surface : undefined }
+  const countWidth = useMemo(() => countWidthFor(splits.map(s => s.number)), [splits])
+  const ctx: Ctx = { bests, loading, surface, pin: scrolled ? surface : undefined, countWidth }
   const toRow = (r: Run, get: boolean): Row => ({ ...r, get, you: !!viewerUUID && r.counters.includes(viewerUUID), who: r.counters.map(people) })
 
   const [current, ...older] = groups
@@ -601,7 +609,7 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
         <div>
         <div style={{ overflowX: 'auto', background: surface }} onScroll={e => setScrolled(e.currentTarget.scrollLeft > 0)}>
           <div style={{ width: 'max-content', minWidth: '100%' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: template(shown), alignItems: 'center', columnGap: GAP, padding: `8px ${PAD}px 4px 0`, fontSize: 11, color: 'var(--thread-muted)', borderBottom: '1px solid var(--thread-line)' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: template(shown, countWidth), alignItems: 'center', columnGap: GAP, padding: `8px ${PAD}px 4px 0`, fontSize: 11, color: 'var(--thread-muted)', borderBottom: '1px solid var(--thread-line)' }}>
               <span style={{ position: 'sticky', left: 0, zIndex: 1, background: ctx.pin, paddingLeft: PAD }}>Count</span>
               {withSpacer(shown, shown.map((k, i) => (
                 <ColumnHeader
