@@ -641,7 +641,7 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
               <ColumnsMenu columns={cols.all} onToggle={cols.setOn} />
             </div>
             {(live || current.splits.length > 0) && <Line
-              r={{ ...toRow({ number: live?.text ?? currentNumber, ms: getMs, counts: getCounts, counters: [], prev: null }, true), live: !!live?.active, pending: !live?.active, projected: getProjected, you: viewerIn || current.splits.some(s => !!viewerUUID && s.counters.includes(viewerUUID)) }}
+              r={{ ...toRow({ number: '—', ms: getMs, counts: getCounts, counters: [], prev: null }, true), live: !!live?.active, pending: !live?.active, projected: getProjected, you: viewerIn || current.splits.some(s => !!viewerUUID && s.counters.includes(viewerUUID)) }}
               shown={shown}
               ctx={ctx}
               open={currentOpen}
