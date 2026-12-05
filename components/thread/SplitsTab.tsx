@@ -390,6 +390,7 @@ function TimeLink({ ms, href, color, size }: { ms: number; href?: string; color:
 interface Row extends Run {
   get: boolean
   live?: boolean
+  pending?: boolean
   projected?: number | null
   you: boolean
   who: Person[]
@@ -402,6 +403,11 @@ function cell(key: string, r: Row, { bests, loading, surface }: Ctx) {
   const record = (r.get ? bests.getRecord : bests.splitRecord)?.ms ?? null
   const ms = r.live ? r.projected ?? null : r.ms
   const small = r.get ? 12 : 11
+  if (r.pending && key !== 'who') {
+    return key === 'time'
+      ? <span key={key} style={{ ...mono, fontSize: r.get ? 15 : 13, color: 'var(--thread-muted)', textAlign: 'right' }}>—</span>
+      : <span key={key} />
+  }
   if (loading && (key === 'pb' || key === 'record')) return <Bar key={key} w={36} h={10} style={{ justifySelf: 'end' }} />
   switch (key) {
     case 'who': return <Faces key={key} who={r.who} surface={surface} />
@@ -626,7 +632,7 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
               <ColumnsMenu columns={cols.all} onToggle={cols.setOn} />
             </div>
             {(live || current.splits.length > 0) && <Line
-              r={{ ...toRow({ number: currentNumber, ms: getMs, counts: getCounts, counters: [], prev: null }, true), live: !!live?.active, projected: getProjected, you: viewerIn || current.splits.some(s => !!viewerUUID && s.counters.includes(viewerUUID)) }}
+              r={{ ...toRow({ number: currentNumber, ms: getMs, counts: getCounts, counters: [], prev: null }, true), live: !!live?.active, pending: !live?.active, projected: getProjected, you: viewerIn || current.splits.some(s => !!viewerUUID && s.counters.includes(viewerUUID)) }}
               shown={shown}
               ctx={ctx}
               open={currentOpen}
