@@ -239,7 +239,7 @@ async function hours(threadUUID: string | undefined, viewer?: string): Promise<{
 }
 
 const BESTS_REFRESH_MS = 5 * 60_000
-const BESTS_RETRY_MS = 10_000
+const BESTS_RETRY_MS = [10_000, 30_000, 60_000]
 
 const NO_BESTS: Bests = {
   splitRecord: null, getRecord: null, splitPb: null, getPb: null, hourRecord: null, hourPb: null,
@@ -251,6 +251,7 @@ function useBests(threadName: string, threadUUID: string | undefined, viewer: st
   useEffect(() => {
     let live = true
     let retry: ReturnType<typeof setTimeout> | undefined
+    let failures = 0
     const load = () => Promise.all([
       best(threadName, 'splitSpeed'),
       best(threadName, 'speed'),
@@ -264,13 +265,20 @@ function useBests(threadName: string, threadUUID: string | undefined, viewer: st
     ])
       .then(([splitRecord, getRecord, splitPb, getPb, hour, splitPlace, getPlace, splitToday, getToday]) => {
         if (live) {
+          failures = 0
           setBests({
             splitRecord, getRecord, splitPb: withPlace(splitPb, splitPlace), getPb: withPlace(getPb, getPlace), hourRecord: hour.record, hourPb: hour.pb,
             splitToday, getToday, hourToday: null,
           })
         }
       })
-      .catch(() => { if (live) retry = setTimeout(load, BESTS_RETRY_MS) })
+      .catch(() => {
+        if (!live) return
+        clearTimeout(retry)
+        const wait = BESTS_RETRY_MS[failures]
+        failures += 1
+        if (wait != null) retry = setTimeout(load, wait)
+      })
     load()
     const id = setInterval(load, BESTS_REFRESH_MS)
     return () => { live = false; clearInterval(id); clearTimeout(retry) }
