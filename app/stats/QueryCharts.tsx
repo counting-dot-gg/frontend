@@ -260,12 +260,10 @@ function XYChart({ kind, frame, view, names, show, axis }: {
           ? <TipBox
               title={xName(String(label))}
               lines={[...payload]
-                .filter((p, at, all) => p.value !== null && p.value !== undefined && all.findIndex(q => q.dataKey === p.dataKey) === at)
-                .sort((a, b) => Number(b.value) - Number(a.value))
-                .map(p => {
-                  const i = Number(String(p.dataKey).slice(1))
-                  return { color: keys.length > 1 ? colors[i] : undefined, label: keyText(frame.sDim, keys[i], names), text: show(Number(p.value)) }
-                })}
+                .map(p => ({ p, i: Number(String(p.dataKey).slice(1)) }))
+                .filter(({ p, i }, at, all) => p.value !== null && p.value !== undefined && keys[i] !== undefined && all.findIndex(q => q.p.dataKey === p.dataKey) === at)
+                .sort((a, b) => Number(b.p.value) - Number(a.p.value))
+                .map(({ p, i }) => ({ color: keys.length > 1 ? colors[i] : undefined, label: keyText(frame.sDim, keys[i], names), text: show(Number(p.value)) }))}
             />
           : null}
     />
