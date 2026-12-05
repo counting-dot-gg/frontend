@@ -189,7 +189,7 @@ function usePeople(uuids: string[]) {
 }
 
 async function best(threadName: string, type: 'speed' | 'splitSpeed', viewer?: string, from?: number): Promise<Best | null> {
-  const body: Record<string, unknown> = { thread: threadName, type, limit: 1, realOnly: true }
+  const body: Record<string, unknown> = { thread: threadName, type, limit: 1, realOnly: true, best: true }
   if (viewer) body.selectedUserUUIDs = [viewer]
   if (from !== undefined) body.from = from
   const res = await fetch(`${API}/api/stats/speed`, {
@@ -292,6 +292,10 @@ function quicker(saved: Best | null, seen: Best | null) {
   return seen && (!saved || seen.ms < saved.ms) ? seen : saved
 }
 
+function beaten(saved: Best | null, seen: Best | null) {
+  return saved && seen && seen.ms < saved.ms ? seen : saved
+}
+
 interface DailyEntry { counter?: { uuid?: string }; hour?: number; bestHour?: number }
 
 function hourToday(daily: DailyEntry[], viewer?: string): Best | null {
@@ -307,8 +311,8 @@ function withLiveBests(saved: Bests, splits: SplitEntry[], viewer: string | unde
     splitToday: viewer ? quicker(saved.splitToday, fastest(today, false, viewer)) : null,
     getToday: viewer ? quicker(saved.getToday, fastest(today, true, viewer)) : null,
     hourToday: hourToday(daily, viewer),
-    splitRecord: quicker(saved.splitRecord, fastest(splits, false)),
-    getRecord: quicker(saved.getRecord, fastest(splits, true)),
+    splitRecord: beaten(saved.splitRecord, fastest(splits, false)),
+    getRecord: beaten(saved.getRecord, fastest(splits, true)),
     splitPb: viewer ? quicker(saved.splitPb, fastest(splits, false, viewer)) : saved.splitPb,
     getPb: viewer ? quicker(saved.getPb, fastest(splits, true, viewer)) : saved.getPb,
   }
@@ -321,8 +325,7 @@ function asLive(p: CountPost | undefined): LivePost | null {
 }
 
 function useLive(socket: Socket | null | undefined, threadUUID: string | undefined, since: number | null, loadedPosts?: () => Iterable<CountPost>) {
-  const [posts, setPosts] = useState<LivePost[]>(() =>
-    [...(loadedPosts?.() ?? [])].map(asLive).filter((p): p is LivePost => p != null).sort((a, b) => a.vcn - b.vcn))
+  const [posts, setPosts] = useState<LivePost[]>([])
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!socket) return
@@ -335,7 +338,13 @@ function useLive(socket: Socket | null | undefined, threadUUID: string | undefin
     socket.on('post', onPost)
     return () => { socket.off('post', onPost) }
   }, [socket, threadUUID])
-  const recent = since == null ? [] : posts.filter(p => p.vcn > since)
+  const merged = new Map<number, LivePost>()
+  for (const p of loadedPosts?.() ?? []) {
+    const l = asLive(p)
+    if (l) merged.set(l.vcn, l)
+  }
+  for (const p of posts) merged.set(p.vcn, p)
+  const recent = since == null ? [] : [...merged.values()].filter(p => p.vcn > since).sort((a, b) => a.vcn - b.vcn)
   const latest = recent[recent.length - 1]
   const active = !!latest && now - latest.at < IDLE_MS
   useEffect(() => {
@@ -632,7 +641,7 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
               <ColumnsMenu columns={cols.all} onToggle={cols.setOn} />
             </div>
             {(live || current.splits.length > 0) && <Line
-              r={{ ...toRow({ number: currentNumber, ms: getMs, counts: getCounts, counters: [], prev: null }, true), live: !!live?.active, pending: !live?.active, projected: getProjected, you: viewerIn || current.splits.some(s => !!viewerUUID && s.counters.includes(viewerUUID)) }}
+              r={{ ...toRow({ number: live?.text ?? currentNumber, ms: getMs, counts: getCounts, counters: [], prev: null }, true), live: !!live?.active, pending: !live?.active, projected: getProjected, you: viewerIn || current.splits.some(s => !!viewerUUID && s.counters.includes(viewerUUID)) }}
               shown={shown}
               ctx={ctx}
               open={currentOpen}
