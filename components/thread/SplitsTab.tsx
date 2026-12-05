@@ -332,7 +332,7 @@ function asLive(p: CountPost | undefined): LivePost | null {
   return Number.isFinite(at) ? { vcn: p.validCountNumber, at, author: p.authorUUID, text: p.rawCount || undefined } : null
 }
 
-function useLive(socket: Socket | null | undefined, threadUUID: string | undefined, since: number | null, loadedPosts?: () => Iterable<CountPost>) {
+function useLive(socket: Socket | null | undefined, threadUUID: string | undefined, since: number | null, sinceAt: number | null, loadedPosts?: () => Iterable<CountPost>) {
   const [posts, setPosts] = useState<LivePost[]>([])
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -354,13 +354,17 @@ function useLive(socket: Socket | null | undefined, threadUUID: string | undefin
   for (const p of posts) merged.set(p.vcn, p)
   const recent = since == null ? [] : [...merged.values()].filter(p => p.vcn > since).sort((a, b) => a.vcn - b.vcn)
   const latest = recent[recent.length - 1]
-  const active = !!latest && now - latest.at < IDLE_MS
+  const lastAt = latest?.at ?? (since == null ? null : sinceAt)
+  const active = lastAt != null && now - lastAt < IDLE_MS
   useEffect(() => {
     if (!active) return
     const id = setInterval(() => setNow(Date.now()), TICK_MS)
     return () => clearInterval(id)
   }, [active])
-  if (!latest) return null
+  if (!latest) {
+    if (!active || since == null || lastAt == null) return null
+    return { vcn: since, text: '—', now: Math.max(now, lastAt), who: [] as string[], active }
+  }
   const counts = new Map<string, number>()
   for (const p of recent) counts.set(p.author, (counts.get(p.author) ?? 0) + 1)
   const top = Math.max(0, ...counts.values())
@@ -476,6 +480,10 @@ function Line({ r, shown, ctx, open, onToggle }: { r: Row; shown: string[]; ctx:
   )
 }
 
+function aheadOf(projected: number | null, target: Best | null): boolean | null {
+  return projected == null || target == null ? null : projected < target.ms
+}
+
 function Progress({ counts, of, ahead }: { counts: number; of: number; ahead: boolean | null }) {
   const color = ahead ? 'var(--success)' : 'var(--thread-muted)'
   return (
@@ -574,7 +582,7 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
   )
   const groups = useMemo(() => groupByGet(splits, countsPerSplit, splitsPerGet), [splits, countsPerSplit, splitsPerGet])
   const finished = lastFinished(splits)
-  const live = useLive(socket, threadUUID, finished?.validCountNumber ?? null, loadedPosts)
+  const live = useLive(socket, threadUUID, finished?.validCountNumber ?? null, finished?.at ?? null, loadedPosts)
   const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map())
   const isOpen = (key: string, byDefault: boolean) => opened.get(key) ?? byDefault
   const toggle = (key: string, byDefault: boolean) => setOpened(m => new Map(m).set(key, !isOpen(key, byDefault)))
@@ -662,7 +670,7 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
                   shown={shown}
                   ctx={ctx}
                 />
-                <Progress counts={liveCounts} of={countsPerSplit} ahead={splitProjected == null || bests.splitPb == null ? null : splitProjected < bests.splitPb.ms} />
+                <Progress counts={liveCounts} of={countsPerSplit} ahead={aheadOf(splitProjected, viewerIn ? bests.splitPb : bests.splitRecord)} />
               </>
             )}
             {currentOpen && current.splits.map((s, i) => <Line key={`c${i}-${s.number}`} r={toRow(s, false)} shown={shown} ctx={ctx} />)}
