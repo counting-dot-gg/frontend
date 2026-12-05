@@ -7,7 +7,7 @@ import { API } from '@/lib/apiBase'
 import type { CounterInfo } from '@/lib/counterUtils'
 import ProfileTimeline, { type ProfileMetric } from './ProfileTimeline'
 import { Who } from './Who'
-import { BestPanel, type BestSpan, CountTrend, PartnerPanel, RankTrend, RatioTrend, type RatioKind, ROLLING_SPANS, rollingParts, useRolling, type RollingSpan, PeriodPanel, useDoubleTiers, useEdges, useEndingsZoom, useMoments, type Edge, type Grain, type Moments } from './Details'
+import { BestPanel, type BestSpan, CountTrend, PartnerPanel, RankTrend, RatioTrend, type RatioKind, ROLLING_SPANS, rollingParts, useRolling, type RollingSpan, PeriodPanel, useTiers, useEdges, useEndingsZoom, useMoments, type Edge, type Grain, type Moments } from './Details'
 import Segmented from '@/components/stats/Segmented'
 import { contrast, fillOutline, lineCasing, parseColor, useThemeBackground } from '@/lib/readableColor'
 
@@ -36,7 +36,6 @@ interface Personal {
     threads: number
     threadsTotal: number
     missing: { uuid: string; name: string; title: string }[]
-    endings: { digits: number; have: number; total: number; cells: number[] }[]
   }
   partners: Neighbour[]
   counters: CounterInfo[]
@@ -421,12 +420,14 @@ function EndingCells({ cells, size, digits, known, prefix, stepDigits, color, on
   )
 }
 
-type Tiers = Personal['collections']['endings']
+type Tiers = { digits: number; have: number; total: number; cells: number[] }[]
 
-function Endings({ tiers, color, uuid }: { tiers: Tiers; color: string; uuid: string }) {
+function Endings({ color, uuid }: { color: string; uuid: string }) {
   const [double, setDouble] = useState(false)
-  const doubles = useDoubleTiers<Tiers>(uuid)
+  const tiers = useTiers<Tiers>(uuid, false)
+  const doubles = useTiers<Tiers>(uuid, true)
   const hasDoubles = !!doubles?.some(t => t.have > 0)
+  if (!tiers) return null
   const shown = double && doubles ? doubles : tiers
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 }}>
@@ -551,7 +552,7 @@ function Collections({ c, color, uuid, onThreads }: {
           </div>
         </div>
       )}
-      <Endings tiers={c.endings} color={color} uuid={uuid} />
+      <Endings color={color} uuid={uuid} />
     </section>
   )
 }

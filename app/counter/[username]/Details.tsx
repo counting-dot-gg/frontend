@@ -493,6 +493,6 @@ export function useEndingsZoom(uuid: string, digits: number, path: number[], dou
   return usePost<Zoomed>(detailPath, path.length ? { counter: uuid, kind: 'endings', digits, known, prefix, double } : null)
 }
 
-export function useDoubleTiers<T>(uuid: string): T | null {
-  return usePost<{ endings: T }>(detailPath, { counter: uuid, kind: 'tiers', double: true }).data?.endings ?? null
+export function useTiers<T>(uuid: string, double: boolean): T | null {
+  return usePost<{ endings: T }>(detailPath, { counter: uuid, kind: 'tiers', double }).data?.endings ?? null
 }
