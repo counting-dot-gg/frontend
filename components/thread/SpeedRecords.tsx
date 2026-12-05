@@ -40,6 +40,7 @@ const EMPTY: SpeedData = {
 }
 
 const PAGE = 50
+const RETRY_MS = 10_000
 
 type SpeedPage = Partial<SpeedData> & { counters?: CounterInfo[] }
 
@@ -106,10 +107,15 @@ export default function SpeedRecords({ active, threadName, validationType, doubl
   useEffect(() => {
     if (!open) return
     let live = true
+    let retry: ReturnType<typeof setTimeout> | undefined
     const n = ++seq.current
-    fetchPage(threadName, kind, solo, selected, 0)
-      .then(d => { if (live && d && n === seq.current) apply(d, 0, `${kind}|${solo}|${selected.join(',')}`) })
-    return () => { live = false }
+    const load = () => fetchPage(threadName, kind, solo, selected, 0).then(d => {
+      if (!live || n !== seq.current) return
+      if (d) apply(d, 0, `${kind}|${solo}|${selected.join(',')}`)
+      else retry = setTimeout(load, RETRY_MS)
+    })
+    load()
+    return () => { live = false; clearTimeout(retry) }
   }, [open, threadName, kind, solo, selected, apply])
 
   const loadMore = (offset: number) => {

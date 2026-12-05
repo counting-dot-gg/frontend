@@ -31,7 +31,7 @@ interface Props {
   userRoles?: string[]
 }
 
-interface CountPost { rawCount?: string; isValidCount?: boolean; stricken?: boolean; validCountNumber?: number; timestamp?: string; authorUUID?: string }
+interface CountPost { thread?: string; rawCount?: string; isValidCount?: boolean; stricken?: boolean; validCountNumber?: number; timestamp?: string; authorUUID?: string }
 
 interface Person { uuid: string; name: string; avatar?: string }
 
@@ -188,7 +188,7 @@ async function best(threadName: string, type: 'speed' | 'splitSpeed', viewer?: s
   const res = await fetch(`${API}/api/stats/speed`, {
     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   })
-  if (!res.ok) return null
+  if (!res.ok) throw new Error(`speed ${res.status}`)
   const d = await res.json()
   const r: SpeedRecord | undefined = d.records?.[0]
   return r ? { ms: r.time, href: getReplayHref(threadName, r), counters: r.qualifiedCounters ?? [] } : null
@@ -211,7 +211,7 @@ async function place(threadName: string, type: 'speed' | 'splitSpeed', viewer: s
   const res = await fetch(`${API}/api/stats/personal/speed`, {
     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ thread: threadName, counter: viewer, type, solo: false }),
   })
-  if (!res.ok) return null
+  if (!res.ok) throw new Error(`place ${res.status}`)
   const d: { board?: { rank: number; uuid: string }[] } = await res.json()
   const mine = d.board?.find(b => b.uuid === viewer)
   return mine ? { rank: mine.rank } : null
@@ -226,12 +226,13 @@ async function hours(threadUUID: string | undefined, viewer?: string): Promise<{
   const res = await fetch(`${API}/api/stats/days`, {
     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grain: 'hour', threads: [threadUUID] }),
   })
-  if (!res.ok) return { record: null, pb: null }
+  if (!res.ok) throw new Error(`hours ${res.status}`)
   const rows: HourRow[] = (await res.json()).rows ?? []
   return { record: hourBest(rows, () => true), pb: viewer ? placed(hourBest(rows, r => r.uuid === viewer), rows) : null }
 }
 
 const BESTS_REFRESH_MS = 5 * 60_000
+const BESTS_RETRY_MS = 10_000
 
 const NO_BESTS: Bests = {
   splitRecord: null, getRecord: null, splitPb: null, getPb: null, hourRecord: null, hourPb: null,
@@ -242,14 +243,15 @@ function useBests(threadName: string, threadUUID: string | undefined, viewer: st
   const [bests, setBests] = useState<Bests | null>(null)
   useEffect(() => {
     let live = true
+    let retry: ReturnType<typeof setTimeout> | undefined
     const load = () => Promise.all([
       best(threadName, 'splitSpeed'),
       best(threadName, 'speed'),
       viewer ? best(threadName, 'splitSpeed', viewer) : null,
       viewer ? best(threadName, 'speed', viewer) : null,
-      hours(threadUUID, viewer).catch(() => ({ record: null, pb: null })),
-      viewer ? place(threadName, 'splitSpeed', viewer).catch(() => null) : null,
-      viewer ? place(threadName, 'speed', viewer).catch(() => null) : null,
+      hours(threadUUID, viewer),
+      viewer ? place(threadName, 'splitSpeed', viewer) : null,
+      viewer ? place(threadName, 'speed', viewer) : null,
       viewer ? best(threadName, 'splitSpeed', viewer, todayStart) : null,
       viewer ? best(threadName, 'speed', viewer, todayStart) : null,
     ])
@@ -261,10 +263,10 @@ function useBests(threadName: string, threadUUID: string | undefined, viewer: st
           })
         }
       })
-      .catch(() => { if (live) setBests(b => b ?? NO_BESTS) })
+      .catch(() => { if (live) retry = setTimeout(load, BESTS_RETRY_MS) })
     load()
     const id = setInterval(load, BESTS_REFRESH_MS)
-    return () => { live = false; clearInterval(id) }
+    return () => { live = false; clearInterval(id); clearTimeout(retry) }
   }, [threadName, threadUUID, viewer, todayStart])
   return bests
 }
@@ -311,19 +313,21 @@ function asLive(p: CountPost | undefined): LivePost | null {
   return Number.isFinite(at) ? { vcn: p.validCountNumber, at, author: p.authorUUID, text: p.rawCount || undefined } : null
 }
 
-function useLive(socket: Socket | null | undefined, since: number | null, loadedPosts?: () => Iterable<CountPost>) {
+function useLive(socket: Socket | null | undefined, threadUUID: string | undefined, since: number | null, loadedPosts?: () => Iterable<CountPost>) {
   const [posts, setPosts] = useState<LivePost[]>(() =>
     [...(loadedPosts?.() ?? [])].map(asLive).filter((p): p is LivePost => p != null).sort((a, b) => a.vcn - b.vcn))
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!socket) return
     const onPost = (data: { post?: CountPost }) => {
+      const from = data?.post?.thread
+      if (from && threadUUID && from !== threadUUID) return
       const p = asLive(data?.post)
       if (p) setPosts(prev => [...prev.filter(q => q.vcn !== p.vcn).slice(-400), p])
     }
     socket.on('post', onPost)
     return () => { socket.off('post', onPost) }
-  }, [socket])
+  }, [socket, threadUUID])
   const recent = since == null ? [] : posts.filter(p => p.vcn > since)
   const latest = recent[recent.length - 1]
   const active = !!latest && now - latest.at < IDLE_MS
@@ -540,7 +544,7 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
   )
   const groups = useMemo(() => groupByGet(splits, countsPerSplit, splitsPerGet), [splits, countsPerSplit, splitsPerGet])
   const finished = lastFinished(splits)
-  const live = useLive(socket, finished?.validCountNumber ?? null, loadedPosts)
+  const live = useLive(socket, threadUUID, finished?.validCountNumber ?? null, loadedPosts)
   const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map())
   const isOpen = (key: string, byDefault: boolean) => opened.get(key) ?? byDefault
   const toggle = (key: string, byDefault: boolean) => setOpened(m => new Map(m).set(key, !isOpen(key, byDefault)))
