@@ -308,8 +308,7 @@ export default async function ThreadPage({ params, searchParams }: {
         initialSplits={[]}
         isReddit
         reddit={session?.reddit}
-        redditAccess={session?.redditAccess}
-      />
+              />
     )
   }
 
@@ -352,7 +351,6 @@ export default async function ThreadPage({ params, searchParams }: {
       miscSettings={session?.miscSettings}
       initialSplits={data.recentSplits}
       reddit={session?.reddit}
-      redditAccess={session?.redditAccess}
-    />
+          />
   )
 }

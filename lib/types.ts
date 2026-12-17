@@ -57,5 +57,4 @@ export type SessionUser = {
   userPrefs?: UserPrefs
   miscSettings?: MiscSettings
   reddit?: string
-  redditAccess?: string
 }

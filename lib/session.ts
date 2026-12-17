@@ -79,7 +79,6 @@ export const getSessionResult = cache(async (): Promise<SessionResult> => {
         money: Number(u.money ?? 0),
         unreadMentionCount: data.unreadMentionCount ?? 0,
         reddit: u.reddit ?? undefined,
-        redditAccess: u.redditAccess ?? undefined,
         userPrefs,
         miscSettings,
         bingoGameId: data.bingoGameId ?? null,

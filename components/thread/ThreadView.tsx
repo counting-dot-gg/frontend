@@ -10,6 +10,7 @@ import { useFavicon } from '@/lib/useFavicon'
 import SubmitBox from './SubmitBox'
 import InlineThreadPicker from './InlineThreadPicker'
 import { useRedditFeed } from './useRedditFeed'
+import { useRedditLink } from './useRedditLink'
 import { LC_THREAD_ID, LC_THREAD_NAME, LC_THREAD_TITLE, LC_THREAD_UUID, REDDIT_RATE_LIMIT_MS } from '@/lib/reddit'
 import { hourBarHTML, hourBarKey } from '@/lib/hourBar'
 import { useHourBarRelabel } from '@/lib/useDayRollover'
@@ -262,7 +263,6 @@ interface ThreadViewProps {
   initialSplits?: RecentSplit[]
   isReddit?: boolean
   reddit?: string
-  redditAccess?: string
   ssrRedditAbout?: any
 }
 
@@ -891,8 +891,9 @@ function useIsNarrow(): boolean {
 }
 
 export default function ThreadView({ threadName: initialThreadName, threadTitle: initialThreadTitle, threadUUID: initialThreadUUID, threadEnabled, initialPosts, ssrNewestTimestamp, contextUUID, isLoggedIn, userUUID, userUsername, userRoles, userXP, prefs, thread: initialThread, miscSettings, initialSplits,
-  isReddit: initialIsReddit, reddit, redditAccess, ssrRedditAbout, bingoGameId = null,
+  isReddit: initialIsReddit, reddit: linkedReddit, ssrRedditAbout, bingoGameId = null,
 }: ThreadViewProps) {
+  const { reddit, redditAccess } = useRedditLink(linkedReddit)
   _currentUserUUID = userUUID ?? ''
   _currentUserRoles = userRoles ?? []
   _rowsInteractive = true
