@@ -15,6 +15,7 @@ import { secs } from '@/lib/speedTime'
 import { useThreadStats } from '@/lib/threadStatsStore'
 import { dayStart, useEasternDay } from '@/lib/easternDay'
 import { groupByGet, isGet, lastFinished, type GetGroup, type Run, type SplitEntry } from './speedFeed'
+import { isDecimalValidationType } from '@/lib/validationTypes'
 
 interface Props {
   splits: SplitEntry[]
@@ -77,8 +78,8 @@ function signed(diff: number) {
   return `${diff < 0 ? '−' : '+'}${(Math.abs(diff) / 1000).toFixed(1)}`
 }
 
-function shownNumber(raw: string) {
-  return /^\d+$/.test(raw) ? Number(raw).toLocaleString() : raw
+function shownNumber(raw: string, decimal: boolean) {
+  return decimal && /^\d+$/.test(raw) ? Number(raw).toLocaleString() : raw
 }
 
 function template(shown: string[], countWidth: number) {
@@ -87,8 +88,8 @@ function template(shown: string[], countWidth: number) {
   return [`${countWidth + PAD}px`, ...cols, '14px'].join(' ')
 }
 
-function countWidthFor(numbers: string[]) {
-  const longest = Math.max(0, ...numbers.map(n => shownNumber(n).length))
+function countWidthFor(numbers: string[], decimal: boolean) {
+  const longest = Math.max(0, ...numbers.map(n => shownNumber(n, decimal).length))
   return Math.round(Math.min(COUNT_WIDTH_MAX, Math.max(COUNT_WIDTH, longest * COUNT_CHAR_PX)))
 }
 
@@ -417,7 +418,7 @@ interface Row extends Run {
   who: Person[]
 }
 
-interface Ctx { bests: Bests; loading: boolean; surface: string; pin?: string; countWidth: number }
+interface Ctx { bests: Bests; loading: boolean; surface: string; pin?: string; countWidth: number; decimal: boolean }
 
 function cell(key: string, r: Row, { bests, loading, surface }: Ctx) {
   const pb = (r.get ? bests.getPb : bests.splitPb)?.ms ?? null
@@ -456,7 +457,7 @@ function Line({ r, shown, ctx, open, onToggle }: { r: Row; shown: string[]; ctx:
   }
   const number = (
     <span style={{ ...mono, fontSize: r.get ? 13 : 12, fontWeight: r.get ? 800 : 400, color: r.get || r.live ? 'var(--thread-ink)' : 'var(--thread-muted)', paddingLeft: r.get ? 0 : 12, minWidth: 0, overflowWrap: 'break-word', lineHeight: 1.25 }}>
-      {r.number ? shownNumber(r.number) : ''}
+      {r.number ? shownNumber(r.number, ctx.decimal) : ''}
     </span>
   )
   return (
@@ -598,8 +599,9 @@ export default function SplitsTab({ splits, threadName, isLoggedIn = false, view
   }, [splits, bests, live?.who])
   const people = usePeople(uuids)
 
-  const countWidth = useMemo(() => countWidthFor(splits.map(s => s.number)), [splits])
-  const ctx: Ctx = { bests, loading, surface, pin: scrolled ? surface : undefined, countWidth }
+  const decimal = !validationType || isDecimalValidationType(validationType)
+  const countWidth = useMemo(() => countWidthFor(splits.map(s => s.number), decimal), [splits, decimal])
+  const ctx: Ctx = { bests, loading, surface, pin: scrolled ? surface : undefined, countWidth, decimal }
   const toRow = (r: Run, get: boolean): Row => ({ ...r, get, you: !!viewerUUID && r.counters.includes(viewerUUID), who: r.counters.map(people) })
 
   const [current, ...older] = groups
