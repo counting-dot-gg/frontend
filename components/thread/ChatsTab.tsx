@@ -64,6 +64,7 @@ function toChat(post: any, counters: Map<string, Counter>): ChatPost {
 
 interface ChatsTabProps {
   threadName: string
+  threadUUID?: string
   socket: Socket | null
   isLive: boolean
   viewerUUID?: string
@@ -71,8 +72,10 @@ interface ChatsTabProps {
   validationType?: string
 }
 
-export default function ChatsTab({ threadName, socket, isLive, viewerUUID, viewerRoles, validationType }: ChatsTabProps) {
+export default function ChatsTab({ threadName, threadUUID, socket, isLive, viewerUUID, viewerRoles, validationType }: ChatsTabProps) {
   const [chats, setChats] = useState<ChatPost[]>([])
+  const threadUUIDRef = useRef(threadUUID)
+  useEffect(() => { threadUUIDRef.current = threadUUID }, [threadUUID])
   useDayRollover()
   const [loading, setLoading] = useState(true)
   const [loadedOldest, setLoadedOldest] = useState(false)
@@ -131,6 +134,7 @@ export default function ChatsTab({ threadName, socket, isLive, viewerUUID, viewe
     const onPost = (data: { post: any; counter: any }) => {
       const p = data.post
       if (!p.hasThreeCharComment) return
+      if (p.thread && threadUUIDRef.current && p.thread !== threadUUIDRef.current) return
       if (seenRef.current.has(p.uuid)) return
       seenRef.current.add(p.uuid)
 

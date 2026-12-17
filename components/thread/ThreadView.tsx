@@ -820,7 +820,7 @@ function SidebarPanel({
         <Boundary name="Chats">
           {isReddit
             ? <RedditChatsTab redditAccess={redditAccess} />
-            : <ChatsTab threadName={threadName} socket={socket} isLive={isLive} viewerUUID={userUUID} viewerRoles={userRoles} validationType={threadValidationType} />}
+            : <ChatsTab key={threadName} threadName={threadName} threadUUID={threadUUID} socket={socket} isLive={isLive} viewerUUID={userUUID} viewerRoles={userRoles} validationType={threadValidationType} />}
         </Boundary>
       ) : activeTab === 'splits' ? (
         <Boundary name="Speed">
