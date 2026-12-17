@@ -1159,6 +1159,16 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
     sc.scrollTop = sc.scrollHeight
   }, [prefs.pref_load_from_bottom])
 
+  const syncBottomRow = useCallback((ol: HTMLUListElement) => {
+    while (ol.lastElementChild && !(ol.lastElementChild as HTMLElement).dataset.uuid) ol.removeChild(ol.lastElementChild)
+    const uuid = (ol.lastElementChild as HTMLElement | null)?.dataset.uuid
+    if (!uuid) return
+    const timestamp = postCacheRef.current.get(uuid)?.timestamp
+    oldestUuidRef.current = uuid
+    bottomHourKeyRef.current = hourBarKey(timestamp)
+    bottomTimestampRef.current = timestamp
+  }, [])
+
   const insertPost = useCallback((post: PostRow) => {
     const ol = olRef.current
     if (!ol) return
@@ -1207,12 +1217,11 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
           countRef.current--
         } else break
       }
-      const last = ol.lastElementChild as HTMLElement | null
-      if (last?.dataset?.uuid) oldestUuidRef.current = last.dataset.uuid
+      syncBottomRow(ol)
     }
 
     markLatestCount(ol, !!prefs.pref_highlight_last_count, prefs.pref_highlight_last_count_color)
-  }, [prefs.pref_highlight_last_count, prefs.pref_highlight_last_count_color, prefs.pref_pace_mode, renderPrefs, atNewestEnd, pinToNewest])
+  }, [prefs.pref_highlight_last_count, prefs.pref_highlight_last_count_color, prefs.pref_pace_mode, renderPrefs, atNewestEnd, pinToNewest, syncBottomRow])
 
   const loadOlderPosts = useCallback(async () => {
     const ol = olRef.current
@@ -1326,11 +1335,13 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
     if (!ol) return
     const li = ol.querySelector(`[data-uuid="${uuid}"]`)
     if (!li) return
+    const wasBottom = li === ol.lastElementChild
     ol.removeChild(li)
     countRef.current--
     seenUuidsRef.current.delete(uuid)
     postCacheRef.current.delete(uuid)
-  }, [])
+    if (wasBottom) syncBottomRow(ol)
+  }, [syncBottomRow])
 
   const loadedPosts = useCallback(() => postCacheRef.current.values(), [])
   const getCachedPost = useCallback((uuid: string) => postCacheRef.current.get(uuid), [])
