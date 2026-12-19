@@ -13,9 +13,10 @@ import { useThreadRanks } from '@/components/rank/useThreadRanks'
 import { useThreadNav } from '@/app/providers'
 import type { MiscSettings, CategoryWithoutFullThreads } from '@/lib/types'
 import { LC_THREAD_NAME, LC_THREAD_TITLE, LC_THREAD_UUID } from '@/lib/reddit'
+import { CHAT_THREAD, NO_COUNTING_THREAD } from '@/lib/syncThreads'
 
 const INLINE_FAVORITES = ['main', 'double_counting', 'bars', 'slow', 'no_mistakes']
-const INLINE_OTHER_OVERRIDES = ['no_counting', LC_THREAD_NAME]
+const INLINE_OTHER_OVERRIDES = [CHAT_THREAD, NO_COUNTING_THREAD, LC_THREAD_NAME]
 
 const LIVECOUNTING_THREAD: InlineThread = {
   uuid: LC_THREAD_UUID,

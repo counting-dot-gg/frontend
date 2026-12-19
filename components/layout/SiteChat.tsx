@@ -15,7 +15,8 @@ import { teamColor } from '@/lib/bingo'
 import type { SessionUser } from '@/lib/types'
 
 import { API } from '@/lib/apiBase'
-const THREAD = 'no_counting'
+import { CHAT_THREAD } from '@/lib/syncThreads'
+const THREAD = CHAT_THREAD
 const MAX_MESSAGES = 50
 const MAX_CHAT_HISTORY = 500
 const SEND_COOLDOWN_MS = 500

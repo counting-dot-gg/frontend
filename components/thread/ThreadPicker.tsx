@@ -11,6 +11,7 @@ import CategoryChevron from './CategoryChevron'
 import { useThreadNav } from '@/app/providers'
 import type { MiscSettings, CategoryWithoutFullThreads } from '@/lib/types'
 import { LC_THREAD_NAME, LC_THREAD_TITLE, LC_THREAD_UUID } from '@/lib/reddit'
+import { CHAT_THREAD, NO_COUNTING_THREAD } from '@/lib/syncThreads'
 
 interface ThreadItem {
   uuid: string
@@ -31,7 +32,7 @@ import { API } from '@/lib/apiBase'
 import { RankIconBadge } from '@/components/rank/RankIconBadge'
 import { useThreadRanks } from '@/components/rank/useThreadRanks'
 const DEFAULT_FAVORITES = ['main', 'double_counting', 'bars', 'slow', 'no_mistakes']
-const OTHER_OVERRIDES = ['no_counting', LC_THREAD_NAME]
+const OTHER_OVERRIDES = [CHAT_THREAD, NO_COUNTING_THREAD, LC_THREAD_NAME]
 const SELF_ECHO_WINDOW_MS = 3000
 
 const LIVECOUNTING_THREAD: ThreadItem = {
