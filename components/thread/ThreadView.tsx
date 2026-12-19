@@ -49,7 +49,7 @@ const tabLoading = () => (
   <div style={{ padding: '12px 16px', fontSize: 13, color: 'var(--ink-3)' }}>Loading…</div>
 )
 
-const loadPrefsEditor = () => import('./PrefsEditor')
+const loadSetupTab = () => import('./SetupTab')
 const loadChatsTab = () => import('./ChatsTab')
 const loadSplitsTab = () => import('./SplitsTab')
 import type { SplitEntry } from './speedFeed'
@@ -57,7 +57,7 @@ const loadStatsTab = () => import('./StatsTab')
 const loadRankTab = () => import('./RankTab')
 
 const tabLoaders: Partial<Record<SidebarTab, () => Promise<unknown>>> = {
-  prefs: loadPrefsEditor,
+  prefs: loadSetupTab,
   chats: loadChatsTab,
   splits: loadSplitsTab,
   stats: loadStatsTab,
@@ -69,7 +69,7 @@ function prefetchTab(tab: SidebarTab, isReddit: boolean) {
   void tabLoaders[tab]?.().catch(() => {})
 }
 
-const PrefsEditor = dynamic(loadPrefsEditor, { ssr: false, loading: tabLoading })
+const SetupTab = dynamic(loadSetupTab, { ssr: false, loading: tabLoading })
 const ChatsTab = dynamic(loadChatsTab, { ssr: false, loading: tabLoading })
 const SplitsTab = dynamic(loadSplitsTab, { ssr: false, loading: tabLoading })
 const StatsTab = dynamic(loadStatsTab, { ssr: false, loading: tabLoading })
@@ -83,6 +83,10 @@ const RedditStatsTab = dynamic(() => import('./RedditStatsTab'), { ssr: false, l
 import type { LagStats, RedditAbout } from './useRedditFeed'
 import type { MiscSettings, CategoryWithoutFullThreads } from '@/lib/types'
 import { flipListOn, liveRowLimit, useDevicePerf } from '@/lib/devicePerf'
+import { ghostsAllowed, NO_COUNTING_THREAD, syncRule, useNoCountingGhosts } from '@/lib/syncThreads'
+import { isPracticing, parseCount, practiceInfo, practiceJudged, practiceReplyFor, practiceStruck, setPracticeHost, splitCount, type PracticePost } from '@/lib/ghosts'
+import { ghostInfoHtml } from '@/lib/ghostInfoHtml'
+import { localToServer, notePostStamp } from '@/lib/serverClock'
 
 
 function ReplayLauncher({ threadName }: { threadName: string }) {
@@ -199,6 +203,7 @@ export interface PostRow {
   stricken: boolean
   timestamp: string
   timeSinceLastPost?: number
+  shownReplyMs?: number
   validCountNumber?: number
   timeSinceLastCount?: number | string
   authorUUID: string
@@ -227,7 +232,7 @@ const SIDEBAR_TABS: { value: SidebarTab; label: string }[] = [
   { value: 'stats',  label: 'Stats'  },
   { value: 'rank',   label: 'Rank'   },
   { value: 'replay', label: 'Replay' },
-  { value: 'prefs',  label: 'Prefs'  },
+  { value: 'prefs',  label: 'Setup'  },
 ]
 
 const REDDIT_DISABLED_TABS: SidebarTab[] = ['splits', 'rank', 'replay']
@@ -242,6 +247,27 @@ function isTabUsable(tab: SidebarTab, isReddit: boolean, isLoggedIn: boolean): b
 type RecentSplit = SplitEntry
 
 const KEPT_SPLITS = 120
+
+type SplitShape = { counts: number; gets: number; offset: number }
+
+function fakeSplit(number: string, ms: number, end: number, start: number, at: number, me: string): RecentSplit {
+  return { number, split: Math.round(ms), validCountNumber: end, startValidCountNumber: start, at: Math.round(localToServer(at)), counters: [me] }
+}
+
+function practiceSplitEntries(count: { n: number; at: number }, shape: SplitShape, marks: Map<number, number>, me: string): RecentSplit[] {
+  const { n, at } = count
+  if (shape.counts <= 0) return []
+  if (!marks.size && (n - 1 - shape.offset) % shape.counts === 0) marks.set(n - 1, at)
+  if ((n - shape.offset) % shape.counts !== 0) return []
+  const entries: RecentSplit[] = []
+  const perGet = shape.counts * shape.gets
+  const getStart = perGet > 0 && (n - shape.offset) % perGet === 0 ? marks.get(n - perGet) : undefined
+  if (getStart !== undefined) entries.push(fakeSplit(`${n} (Get)`, at - getStart, n, n - perGet, at, me))
+  const splitStart = marks.get(n - shape.counts)
+  if (splitStart !== undefined) entries.push(fakeSplit(String(n), at - splitStart, n, n - shape.counts, at, me))
+  marks.set(n, at)
+  return entries
+}
 
 interface ThreadViewProps {
   threadName: string
@@ -427,7 +453,20 @@ export function setRowInteractive(interactive: boolean) {
   _rowsInteractive = interactive
 }
 
-function buildTimeCol(tsLabel: string, tsFull: string, timeSinceLastPost: number | undefined, latency: number | undefined, avatarHTML: string, prefs: RenderPrefs, postUuid: string, rowThreadName?: string, labelHasDate = false): string {
+function practiceSlot(ol: Element, post: PostRow): ChildNode | null {
+  const at = Number(post.timestamp)
+  if (post.uuid.startsWith('practice-') || !Number.isFinite(at)) return ol.firstChild
+  const mine = parseCount(post.rawCount ?? post.countContent ?? post.rawText ?? '')
+  const isLater = (row: HTMLElement) =>
+    Number(row.dataset.at) >= at || (mine !== null && row.dataset.n !== undefined && Number(row.dataset.n) > mine)
+  let next = ol.firstElementChild as HTMLElement | null
+  while (next && (next.dataset.ghostInfo !== undefined || (next.dataset.uuid?.startsWith('practice-') && isLater(next)))) {
+    next = next.nextElementSibling as HTMLElement | null
+  }
+  return next
+}
+
+function buildTimeCol(tsLabel: string, tsFull: string, timeSinceLastPost: number | undefined, latency: number | undefined, avatarHTML: string, prefs: RenderPrefs, postUuid: string, rowThreadName?: string, labelHasDate = false, realReplyMs?: number): string {
   const timeClass = labelHasDate ? 'post-time has-date' : 'post-time'
   const permalinkThread = rowThreadName || _currentThreadName
   const latencySpan = latency != null && prefs.pref_show_latency
@@ -447,7 +486,8 @@ function buildTimeCol(tsLabel: string, tsFull: string, timeSinceLastPost: number
       if (s > 0 || m > 0 || h > 0) units.push(u(s, 's'))
     }
     if (units.length < 2) units.push(u(msDisplay, 'ms'))
-    badgeSpan = `<span class="post-reply" style="background:${bgColor};border-radius:3px;padding:1px 4px;font-size:13px;font-weight:600;line-height:1.45;text-align:right;display:inline-block;white-space:nowrap;color:${REPLY_BADGE_INK};">${units.join(' ')}</span>`
+    const realTitle = realReplyMs != null ? ` title="${Math.round(realReplyMs)}ms"` : ''
+    badgeSpan = `<span class="post-reply"${realTitle} style="background:${bgColor};border-radius:3px;padding:1px 4px;font-size:13px;font-weight:600;line-height:1.45;text-align:right;display:inline-block;white-space:nowrap;color:${REPLY_BADGE_INK};">${units.join(' ')}</span>`
   } else {
     badgeSpan = `<span class="post-reply" style="display:inline-block;"></span>`
   }
@@ -509,6 +549,31 @@ function buildAddReactionHTML(post: PostRow): string {
   )
 }
 
+function asPracticeCount<T extends { rawText?: string; countContent?: string; comment?: string; stricken?: boolean }>(post: T): T {
+  if (post.countContent || !post.rawText) return post
+  const parts = splitCount(post.rawText)
+  if (!parts || !practiceJudged(parseCount(parts.count))) return post
+  return { ...post, countContent: parts.count, rawCount: parts.count, comment: parts.rest || undefined, stricken: post.stricken || practiceStruck(parseCount(parts.count)) }
+}
+
+function newestShownAt(rows: Iterable<PostRow>, floor: number): number {
+  let newest = Number.isFinite(floor) ? floor : 0
+  for (const row of rows) {
+    const at = Number(row.timestamp)
+    if (!row.uuid.startsWith('practice-') && Number.isFinite(at) && at > newest) newest = at
+  }
+  return newest
+}
+
+function typedCount(post: { rawCount?: unknown; countContent?: unknown; rawText?: unknown }): number | null {
+  const typed = [post.rawCount, post.countContent, post.rawText].find(v => typeof v === 'string' && v.trim() !== '')
+  return typeof typed === 'string' ? parseCount(typed) : null
+}
+
+function authorAttr(post: PostRow): string {
+  return (post.authorUUID ?? '').replace(/[^a-zA-Z0-9-]/g, '')
+}
+
 function strickenRowStyle(stricken: boolean, dim: boolean, prefs: RenderPrefs): string {
   const opacity = dim ? Math.max(0, Math.min(1, prefs.pref_stricken_count_opacity)) : 1
   if (!stricken || prefs.pref_custom_stricken === 'Disabled') {
@@ -547,7 +612,7 @@ export function buildRowHTML(post: PostRow, prefs: RenderPrefs, forceExpanded = 
 
   const tsLabel = post.timestamp ? formatTimestamp(post.timestamp, prefs.pref_timestamp_display) : ''
   const tsFull = post.timestamp ? formatFullTimestamp(post.timestamp, prefs.pref_timestamp_display) : ''
-  const timeCol = buildTimeCol(tsLabel, tsFull, post.timeSinceLastPost, post.latency, getAvatarHTML(post), prefs, post.uuid, post.threadName, !!post.timestamp && timestampShowsDate(post.timestamp, prefs.pref_timestamp_display))
+  const timeCol = buildTimeCol(tsLabel, tsFull, post.shownReplyMs ?? post.timeSinceLastPost, post.latency, getAvatarHTML(post), prefs, post.uuid, post.threadName, !!post.timestamp && timestampShowsDate(post.timestamp, prefs.pref_timestamp_display), post.shownReplyMs != null ? post.timeSinceLastPost : undefined)
 
   const nameDisplay = buildNameHTML(post)
   const commentHTML = post.comment
@@ -596,14 +661,14 @@ export function buildRowHTML(post: PostRow, prefs: RenderPrefs, forceExpanded = 
 
   if (minimized) {
     return (
-      `<li data-uuid="${post.uuid}" data-is-count="${isCount ? '1' : '0'}"${isCount ? ` data-count="${Number(post.validCountNumber)}" data-ts="${Number(post.timestamp) || 0}"` : ''} class="post-row minimized-post" style="display:flex;align-items:center;padding:2px 8px;border-radius:6px;">` +
+      `<li data-uuid="${post.uuid}" data-is-count="${isCount ? '1' : '0'}"${isCount ? ` data-count="${Number(post.validCountNumber)}" data-ts="${Number(post.timestamp) || 0}" data-author="${authorAttr(post)}"` : ''} class="post-row minimized-post" style="display:flex;align-items:center;padding:2px 8px;border-radius:6px;">` +
       `<span data-action="toggle-minimized" data-uuid="${post.uuid}" style="cursor:pointer;font-size:11px;color:var(--thread-muted);user-select:none;">[+] Show hidden post</span>` +
       `</li>`
     )
   }
 
   return (
-    `<li data-uuid="${post.uuid}" data-is-count="${isCount ? '1' : '0'}"${isCount ? ` data-count="${Number(post.validCountNumber)}" data-ts="${Number(post.timestamp) || 0}"` : ''} class="post-row${_liveUuids.has(post.uuid) ? ' post-live' : ''}${strickenRowClass(stricken, prefs)}" style="display:flex;align-items:${rowAlign};padding:2px 8px;border-radius:6px;${strickenRowStyle(stricken, dim, prefs)}" ` +
+    `<li data-uuid="${post.uuid}" data-is-count="${isCount ? '1' : '0'}"${isCount ? ` data-count="${Number(post.validCountNumber)}" data-ts="${Number(post.timestamp) || 0}" data-author="${authorAttr(post)}"` : ''} class="post-row${_liveUuids.has(post.uuid) ? ' post-live' : ''}${strickenRowClass(stricken, prefs)}" style="display:flex;align-items:${rowAlign};padding:2px 8px;border-radius:6px;${strickenRowStyle(stricken, dim, prefs)}" ` +
     `onmouseenter="this.querySelector('[data-action=delete-comment]')&&(this.querySelector('[data-action=delete-comment]').style.display='inline-block')" ` +
     `onmouseleave="this.querySelector('[data-action=delete-comment]')&&(this.querySelector('[data-action=delete-comment]').style.display='none')">` +
     timeCol + contentCol + (_rowsInteractive ? buildAddReactionHTML(post) : '') + deleteBtn +
@@ -671,7 +736,7 @@ function buildCommentDeletedRowHTML(post: PostRow, prefs: RenderPrefs): string {
   const isCount = post.isValidCount && !stricken
   const tsLabel = post.timestamp ? formatTimestamp(post.timestamp, prefs.pref_timestamp_display) : ''
   const tsFull = post.timestamp ? formatFullTimestamp(post.timestamp, prefs.pref_timestamp_display) : ''
-  const timeCol = buildTimeCol(tsLabel, tsFull, post.timeSinceLastPost, undefined, getAvatarHTML(post), prefs, post.uuid, post.threadName, !!post.timestamp && timestampShowsDate(post.timestamp, prefs.pref_timestamp_display))
+  const timeCol = buildTimeCol(tsLabel, tsFull, post.shownReplyMs ?? post.timeSinceLastPost, undefined, getAvatarHTML(post), prefs, post.uuid, post.threadName, !!post.timestamp && timestampShowsDate(post.timestamp, prefs.pref_timestamp_display), post.shownReplyMs != null ? post.timeSinceLastPost : undefined)
 
   const nameDisplay = buildNameHTML(post)
   const rawDisplayText = post.countContent ?? post.rawText
@@ -692,7 +757,7 @@ function buildCommentDeletedRowHTML(post: PostRow, prefs: RenderPrefs): string {
     `</div>`
 
   return (
-    `<li data-uuid="${post.uuid}" data-is-count="${isCount ? '1' : '0'}"${isCount ? ` data-count="${Number(post.validCountNumber)}" data-ts="${Number(post.timestamp) || 0}"` : ''} class="post-row${_liveUuids.has(post.uuid) ? ' post-live' : ''}${strickenRowClass(stricken, prefs)}" style="display:flex;align-items:center;padding:2px 8px;border-radius:6px;${strickenRowStyle(stricken, dim, prefs)}">` +
+    `<li data-uuid="${post.uuid}" data-is-count="${isCount ? '1' : '0'}"${isCount ? ` data-count="${Number(post.validCountNumber)}" data-ts="${Number(post.timestamp) || 0}" data-author="${authorAttr(post)}"` : ''} class="post-row${_liveUuids.has(post.uuid) ? ' post-live' : ''}${strickenRowClass(stricken, prefs)}" style="display:flex;align-items:center;padding:2px 8px;border-radius:6px;${strickenRowStyle(stricken, dim, prefs)}">` +
     timeCol + contentCol + (_rowsInteractive ? buildAddReactionHTML(post) : '') +
     `</li>`
   )
@@ -701,13 +766,15 @@ function buildCommentDeletedRowHTML(post: PostRow, prefs: RenderPrefs): string {
 function SidebarPanel({
   threadTitle, threadName, status, statusColor, watcherCount, activeTab, onTabChange,
   threadUUID, threadEnabled, socket, isLive, thread, userUUID, userUsername, userXP, userRoles, isLoggedIn, splits,
-  onMacroRuntimeChange, isReddit, redditAbout, redditLag, redditLatency, redditStatus, redditUsername, redditAccess,
+  onMacroRuntimeChange, macrosEnabled, onMacrosEnabledChange, isReddit, redditAbout, redditLag, redditLatency, redditStatus, redditUsername, redditAccess,
   threadValidationType, regional, loadedPosts,
 }: {
   regional: Regional
   loadedPosts?: () => Iterable<PostRow>
   redditAccess?: string
   onMacroRuntimeChange?: (runtime: ActiveMacroRuntime | null) => void
+  macrosEnabled?: boolean
+  onMacrosEnabledChange?: (enabled: boolean) => void
   isReddit?: boolean
   redditAbout?: RedditAbout | null
   redditLag?: LagStats
@@ -845,6 +912,21 @@ function SidebarPanel({
             />
           </Boundary>
         </div>
+      ) : activeTab === 'prefs' ? (
+        <Boundary name="Setup">
+          <SetupTab
+            threadUUID={threadUUID}
+            threadEnabled={threadEnabled}
+            thread={thread}
+            isLoggedIn={isLoggedIn}
+            isReddit={isReddit}
+            userRoles={userRoles}
+            userUsername={userUsername}
+            onMacroRuntimeChange={onMacroRuntimeChange}
+            macrosEnabled={macrosEnabled}
+            onMacrosEnabledChange={onMacrosEnabledChange}
+          />
+        </Boundary>
       ) : (
         <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
           {activeTab === 'about'  && (
@@ -865,12 +947,10 @@ function SidebarPanel({
                 userRoles={userRoles}
                 isLoggedIn={isLoggedIn}
                 socket={socket}
-                onMacroRuntimeChange={onMacroRuntimeChange}
               />
             )
           )}
           {activeTab === 'replay' && <ReplayLauncher threadName={threadName} />}
-          {activeTab === 'prefs'  && <PrefsEditor scope="thread" threadUUID={threadUUID} threadEnabled={threadEnabled} />}
         </div>
       )}
     </div>
@@ -964,7 +1044,17 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
   const threadUUIDRef = useRef(initialThreadUUID)
   threadUUIDRef.current = threadUUID
   const [thread, setThread] = useState(initialThread)
+  const noCountingGhosts = useNoCountingGhosts()
   _rowsValidationType = thread?.validationType
+  const practiceRule = syncRule(thread?.validationType, thread?.allowDoublePosts, thread?.name, noCountingGhosts)
+  const ghostRule = ghostsAllowed(thread?.validationType, thread?.allowDoublePosts, thread?.name) ? practiceRule : null
+  const fakeStrikes = thread?.name === NO_COUNTING_THREAD
+  const [practiceSplits, setPracticeSplits] = useState<RecentSplit[]>([])
+  const splitShapeRef = useRef<SplitShape>({ counts: 100, gets: 10, offset: 0 })
+  useEffect(() => {
+    splitShapeRef.current = { counts: thread?.countsPerSplit ?? 100, gets: thread?.splitsPerGet ?? 10, offset: thread?.splitOffset ?? 0 }
+  }, [thread?.countsPerSplit, thread?.splitsPerGet, thread?.splitOffset])
+  const splitMarksRef = useRef(new Map<number, number>())
   const [switching, setSwitching] = useState(false)
   const [reactionTarget, setReactionTarget] = useState<{ postUuid: string; x: number; y: number } | null>(null)
   const mountedThreadRef = useRef(initialThreadName)
@@ -1190,7 +1280,9 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
     markLive(post.uuid)
     const tmp = document.createElement('template')
     tmp.innerHTML = buildRowHTML(post, renderPrefs)
-    const li = tmp.content.firstElementChild!
+    const li = tmp.content.firstElementChild as HTMLElement
+    li.dataset.at = String(Number(post.timestamp) || 0)
+    if (post.uuid.startsWith('practice-') && post.isValidCount && post.validCountNumber !== undefined) li.dataset.n = String(post.validCountNumber)
     if (post.isValidCount && !post.stricken) {
       const n = Number(post.validCountNumber)
       const at = Number(post.timestamp)
@@ -1198,7 +1290,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
         stampPaceDelta(li, paceDeltaAt(n, at))
       }
     }
-    ol.insertBefore(li, ol.firstChild)
+    ol.insertBefore(li, practiceSlot(ol, post))
     if (followed) requestAnimationFrame(pinToNewest)
     countRef.current++
 
@@ -1222,6 +1314,72 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
 
     markLatestCount(ol, !!prefs.pref_highlight_last_count, prefs.pref_highlight_last_count_color)
   }, [prefs.pref_highlight_last_count, prefs.pref_highlight_last_count_color, prefs.pref_pace_mode, renderPrefs, atNewestEnd, pinToNewest, syncBottomRow])
+
+  useEffect(() => {
+    if (!ghostRule || !userUUID) return
+    const realRows = () => [...postCacheRef.current.values()].filter(r => !r.uuid.startsWith('practice-'))
+    const lastRealCount = () => {
+      let top: PostRow | null = null
+      for (const row of realRows()) {
+        if (!row.isValidCount || row.stricken) continue
+        if (!top || Number(row.validCountNumber) > Number(top.validCountNumber)) top = row
+      }
+      return top ? parseCount(top.rawCount ?? top.countContent ?? top.rawText) ?? 0 : 0
+    }
+    const myLook = () => realRows().find(r => r.authorUUID === userUUID)
+    const toRow = (post: PracticePost): PostRow => {
+      const look = post.author ? null : myLook()
+      return {
+        uuid: post.uuid,
+        rawText: post.text,
+        countContent: post.n === null ? undefined : String(post.n),
+        rawCount: post.n === null ? undefined : String(post.n),
+        isValidCount: post.valid,
+        stricken: post.n !== null && !post.valid,
+        timestamp: String(Math.round(localToServer(post.at))),
+        validCountNumber: post.valid && post.n !== null ? post.n : undefined,
+        timeSinceLastPost: post.replyMs ?? undefined,
+        authorUUID: post.author?.id ?? userUUID,
+        authorUsername: post.author?.name ?? userUsername ?? 'me',
+        authorName: post.author?.name ?? look?.authorName ?? userUsername ?? 'me',
+        authorColor: post.author?.color ?? look?.authorColor ?? '',
+        authorEmoji: look?.authorEmoji,
+        authorAvatarUrl: look?.authorAvatarUrl,
+        threadName: threadNameRef.current,
+      }
+    }
+    const removePracticeRows = () => {
+      const ol = olRef.current
+      if (!ol) return
+      for (const panel of ol.querySelectorAll('li[data-ghost-info]')) panel.remove()
+      for (const li of ol.querySelectorAll<HTMLElement>('li[data-uuid^="practice-"]')) {
+        const uuid = li.dataset.uuid!
+        seenUuidsRef.current.delete(uuid)
+        postCacheRef.current.delete(uuid)
+        li.remove()
+        countRef.current--
+      }
+    }
+    setPracticeHost({
+      rule: ghostRule,
+      me: userUUID,
+      myName: () => myLook()?.authorName ?? userUsername ?? '',
+      fakeStrikes,
+      base: lastRealCount,
+      show: post => insertPost(toRow(post)),
+      counted: count => {
+        if (!fakeStrikes) return
+        const entries = practiceSplitEntries(count, splitShapeRef.current, splitMarksRef.current, userUUID)
+        if (entries.length) setPracticeSplits(prev => [...entries, ...prev].slice(0, KEPT_SPLITS))
+      },
+      started: () => {
+        splitMarksRef.current.clear()
+        setPracticeSplits([])
+      },
+      stopped: removePracticeRows,
+    })
+    return () => setPracticeHost(null)
+  }, [ghostRule, fakeStrikes, userUUID, userUsername, insertPost])
 
   const loadOlderPosts = useCallback(async () => {
     const ol = olRef.current
@@ -1402,6 +1560,25 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
     if (initialThreadUUID) seedThreadPostCache(initialThreadName, initialThreadUUID, seedPosts, initialThread)
 
     const handleClick = (e: MouseEvent) => {
+      const practiceLink = (e.target as Element).closest('a.post-time')
+      const practiceRow = practiceLink?.closest<HTMLElement>('li[data-uuid^="practice-"]')
+      if (practiceRow) {
+        e.preventDefault()
+        const uuid = practiceRow.dataset.uuid!
+        const open = practiceRow.nextElementSibling
+        if (open instanceof HTMLElement && open.dataset.ghostInfo === uuid) {
+          open.remove()
+          return
+        }
+        const info = practiceInfo(uuid)
+        if (!info) return
+        const panel = document.createElement('li')
+        panel.dataset.ghostInfo = uuid
+        panel.style.listStyle = 'none'
+        panel.innerHTML = ghostInfoHtml(info)
+        practiceRow.insertAdjacentElement('afterend', panel)
+        return
+      }
       const deleteBtn = (e.target as Element).closest('[data-action="delete-comment"]') as HTMLElement | null
       if (deleteBtn) {
         const uuid = deleteBtn.dataset.uuid
@@ -1523,7 +1700,8 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
             const posts: any[] = data.recentCounts ?? []
             const counters: any[] = data.counters ?? []
             const counterMap = buildCounterMap<any>(counters)
-            const newPosts = posts.filter(p => p.timestamp > ssrNewestTimestamp)
+            const shownUntil = newestShownAt(postCacheRef.current.values(), Number(ssrNewestTimestamp))
+            const newPosts = posts.filter(p => Number(p.timestamp) > shownUntil)
             newPosts.reverse()
             for (const p of newPosts) {
               const author = counterMap.get(p.authorUUID)
@@ -1574,6 +1752,8 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
       }
 
       bumpFavicon()
+      notePostStamp(Number(data.post?.timestamp), Date.now())
+
 
       if (data.post?.isValidCount && data.counter) {
         const lc = data.counter
@@ -1640,7 +1820,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
           playStrickenSound()
         }
       }
-      insertPost({
+      const row: PostRow = {
         uuid: p.uuid,
         rawText: p.rawText,
         countContent: p.countContent,
@@ -1652,6 +1832,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
         stricken: p.stricken,
         timestamp: p.timestamp,
         timeSinceLastPost: p.timeSinceLastPost,
+        shownReplyMs: isPracticing() && p.authorUUID === _currentUserUUID ? practiceReplyFor(typedCount(p)) ?? undefined : undefined,
         validCountNumber: p.validCountNumber,
         timeSinceLastCount: p.timeSinceLastCount,
         authorUUID: p.authorUUID,
@@ -1662,7 +1843,8 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
         authorAvatarUrl: c ? avatarUrl(c.discordId, c.avatar) : undefined,
         reactions: p.reactions ?? undefined,
         latency,
-      })
+      }
+      insertPost(isPracticing() && p.authorUUID === _currentUserUUID ? asPracticeCount(row) : row)
     }
 
     const onDeleteComment = (serverPost: any) => {
@@ -1965,6 +2147,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
             threadPostBans={thread?.postBans}
             threadUpdatableBy={thread?.updatableBy}
             threadValidationType={thread?.validationType}
+            syncThread={!!practiceRule}
             isTugOfWarStalled={isTugOfWarStalled}
             macroRuntime={macroRuntime}
             macrosEnabled={macrosEnabled}
@@ -2106,6 +2289,8 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
             watcherCount={watcherCount}
             regional={regional}
             onMacroRuntimeChange={setMacroRuntime}
+            macrosEnabled={macrosEnabled}
+            onMacrosEnabledChange={setMacrosEnabled}
             activeTab={sidebarTab}
             onTabChange={setSidebarTab}
             isReddit={isReddit}
@@ -2125,7 +2310,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
             userXP={userXP}
             userRoles={userRoles}
             isLoggedIn={isLoggedIn}
-            splits={splits}
+            splits={fakeStrikes && practiceSplits.length ? practiceSplits : splits}
           />}
         </div>
 
@@ -2140,6 +2325,8 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
             watcherCount={watcherCount}
             regional={regional}
             onMacroRuntimeChange={setMacroRuntime}
+            macrosEnabled={macrosEnabled}
+            onMacrosEnabledChange={setMacrosEnabled}
             activeTab={sidebarTab}
             onTabChange={setSidebarTab}
             isReddit={isReddit}
@@ -2159,7 +2346,7 @@ export default function ThreadView({ threadName: initialThreadName, threadTitle:
             userXP={userXP}
             userRoles={userRoles}
             isLoggedIn={isLoggedIn}
-            splits={splits}
+            splits={fakeStrikes && practiceSplits.length ? practiceSplits : splits}
           />}
         </div>
       </div>

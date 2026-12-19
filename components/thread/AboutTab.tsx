@@ -7,14 +7,12 @@ import type { Socket } from 'socket.io-client'
 import dynamic from 'next/dynamic'
 import { minXPForLevel } from '@/lib/levels'
 import { notify } from '@/lib/toast'
-import type { ActiveMacroRuntime } from '@/lib/macroRuntime'
 import { useThreadStats } from '@/lib/threadStatsStore'
 import { standardizeCountFormat } from '@/lib/postHelpers'
 import { PrefsContext } from './PrefsContext'
 
 const LatencyChartHost = dynamic(() => import('./LatencyChartHost'), { ssr: false })
 const RollVisualizerHost = dynamic(() => import('./RollVisualizerHost'), { ssr: false })
-const MacrosPanel = dynamic(() => import('./MacrosPanel'), { ssr: false })
 
 import { API } from '@/lib/apiBase'
 
@@ -48,7 +46,6 @@ interface AboutTabProps {
   userRoles?: string[]
   isLoggedIn: boolean
   socket?: Socket | null
-  onMacroRuntimeChange?: (runtime: ActiveMacroRuntime | null) => void
 }
 
 function Prose({ text }: { text: string }) {
@@ -193,7 +190,7 @@ const iconBtn: React.CSSProperties = {
   fontSize: 14, padding: '2px 7px', lineHeight: 1.4,
 }
 
-export default function AboutTab({ thread, userUUID, userXP, userRoles, isLoggedIn, socket, onMacroRuntimeChange }: AboutTabProps) {
+export default function AboutTab({ thread, userUUID, userXP, userRoles, isLoggedIn, socket }: AboutTabProps) {
   const [localRules, setLocalRules] = useState<string | null>(null)
   const effectiveRules = localRules ?? thread?.rules ?? ''
   const effectiveThread = thread ? { ...thread, rules: effectiveRules } : undefined
@@ -258,8 +255,6 @@ export default function AboutTab({ thread, userUUID, userXP, userRoles, isLogged
           />
         </div>
       )}
-
-      <MacrosPanel threadUUID={thread.uuid} isLoggedIn={isLoggedIn} onRuntimeChange={onMacroRuntimeChange} />
 
       <RollVisualizerHost threadName={thread.name} socket={socket ?? null} />
 
