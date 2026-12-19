@@ -1,9 +1,9 @@
-export function secs(ms: number) {
+export function secs(ms: number, digits = 2) {
   const s = ms / 1000
-  if (s < 60) return s.toFixed(2)
+  if (s < 60) return s.toFixed(digits)
   if (s < 3600) {
     const m = Math.floor(s / 60)
-    return `${m}:${(s - m * 60).toFixed(2).padStart(5, '0')}`
+    return `${m}:${(s - m * 60).toFixed(digits).padStart(digits > 0 ? digits + 3 : 2, '0')}`
   }
   const h = Math.floor(s / 3600)
   const m = Math.floor((s - h * 3600) / 60)

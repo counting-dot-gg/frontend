@@ -57,7 +57,7 @@ const COLUMNS: ColumnDef[] = [
 ]
 
 const HEAD: Record<string, string> = { who: 'Counters', cps: 'c/s', pb: '±PB', record: '±WR', prev: '±Prev', mspc: 'ms/c', clock: 'Finished', time: 'Time' }
-const WIDTH: Record<string, string> = { who: '76px', cps: '44px', pb: '48px', record: '52px', prev: '50px', mspc: '44px', clock: '64px', time: '68px' }
+const WIDTH: Record<string, string> = { who: '76px', cps: '44px', pb: '60px', record: '62px', prev: '60px', mspc: '44px', clock: '64px', time: '80px' }
 const COUNT_WIDTH = 92
 const COUNT_WIDTH_MAX = 170
 const COUNT_CHAR_PX = 6.5
@@ -75,7 +75,7 @@ function rate(cps: number) {
 }
 
 function signed(diff: number) {
-  return `${diff < 0 ? '−' : '+'}${(Math.abs(diff) / 1000).toFixed(1)}`
+  return `${diff < 0 ? '−' : '+'}${(Math.abs(diff) / 1000).toFixed(3)}`
 }
 
 function shownNumber(raw: string, decimal: boolean) {
@@ -404,9 +404,10 @@ function Muted({ children }: { children: ReactNode }) {
   return <span style={{ ...mono, fontSize: 11, color: 'var(--thread-muted)', textAlign: 'right', whiteSpace: 'nowrap' }}>{children}</span>
 }
 
-function TimeLink({ ms, href, color, size }: { ms: number; href?: string; color: string; size: number }) {
+function TimeLink({ ms, href, color, size, live }: { ms: number; href?: string; color: string; size: number; live?: boolean }) {
   const style: CSSProperties = { ...mono, fontSize: size, fontWeight: 800, color, textAlign: 'right' }
-  return href ? <Link href={href} style={{ ...style, ...LINK }}>{secs(ms)}</Link> : <span style={style}>{secs(ms)}</span>
+  const text = live ? secs(Math.floor(ms / 1000) * 1000, 0) : secs(ms, 3)
+  return href ? <Link href={href} style={{ ...style, ...LINK }}>{text}</Link> : <span style={style}>{text}</span>
 }
 
 interface Row extends Run {
@@ -444,7 +445,7 @@ function cell(key: string, r: Row, { bests, loading, surface }: Ctx) {
         : record != null && r.ms <= record ? 'var(--gold)'
         : r.you && pb != null && r.ms <= pb ? 'var(--success)'
         : 'var(--thread-ink)'
-      return <TimeLink key={key} ms={r.ms} href={r.live ? undefined : r.replay} color={color} size={r.get ? 15 : 13} />
+      return <TimeLink key={key} ms={r.ms} href={r.live ? undefined : r.replay} color={color} size={r.get ? 15 : 13} live={r.live} />
     }
   }
 }
@@ -501,8 +502,8 @@ function BestCell({ b, people, surface, color = 'var(--thread-ink)' }: { b: Best
   return (
     <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden' }}>
       {b.href
-        ? <Link href={b.href} style={{ ...mono, fontSize: 13, fontWeight: 800, color, ...LINK }}>{b.label ?? secs(b.ms)}</Link>
-        : <span style={{ ...mono, fontSize: 13, fontWeight: 800, color }}>{b.label ?? secs(b.ms)}</span>}
+        ? <Link href={b.href} style={{ ...mono, fontSize: 13, fontWeight: 800, color, ...LINK }}>{b.label ?? secs(b.ms, 3)}</Link>
+        : <span style={{ ...mono, fontSize: 13, fontWeight: 800, color }}>{b.label ?? secs(b.ms, 3)}</span>}
       {b.rank != null && (
         <span style={{ ...mono, fontSize: 11, fontWeight: 700, color: 'var(--thread-muted)', whiteSpace: 'nowrap' }}>
           #{b.rank}
