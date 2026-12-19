@@ -291,7 +291,7 @@ export async function GET(req: NextRequest) {
   const isGet = pace.replayType === 'get'
   const isSplit = pace.replayType === 'split'
   const mistakeLabel = String(pace.totalMistakes)
-  const replayTypeLabel = isGet ? `GET · ${pace.getSize}` : isSplit ? `SPLIT · ${pace.splitSize}` : ''
+  const replayTypeLabel = isGet ? `GET ${pace.getSize}` : isSplit ? `SPLIT ${pace.splitSize}` : ''
 
   const statRows = [
     { label: 'COUNTS', value: totalCounts.toLocaleString() },

@@ -120,14 +120,14 @@ function Overview({ s }: { s: Summary & { counters?: number } }) {
       <Stat label="Round trip" value={ms(s.rtP50)} unit="ms" sub={`p95 ${ms(s.rtP95)}ms`} color={tone(s.rtP50)} />
       <Stat label="Server" value={ms(s.procP50)} unit="ms" />
       <Stat label="Ping" value={ms(s.pingP50)} unit="ms" sub={`p95 ${ms(s.pingP95)}ms`} />
-      <Stat label="Browser lateness" value={ms(s.lagP95)} unit="ms" sub={`p95 · max ${ms(s.lagMax)}ms`} color={tone(s.lagP95)} />
+      <Stat label="Browser lateness" value={ms(s.lagP95)} unit="ms" sub={`p95, max ${ms(s.lagMax)}ms`} color={tone(s.lagP95)} />
       <Stat label="Freezes" value={ms(s.longTaskMs)} unit="ms/min" sub={`p95 ${ms(s.longTaskMsP95)}ms`} />
       <Stat label="Messages" value={ms(s.msgs)} unit="/min" sub={`${ms(s.kb)} KB/min`} />
-      <Stat label="Slow frames" value={ms(s.blockMs)} unit="ms/min" sub={`style ${ms(s.styleMs)} · render ${ms(s.renderMs)}`} color={tone(s.blockMs)} />
+      <Stat label="Slow frames" value={ms(s.blockMs)} unit="ms/min" sub={`style ${ms(s.styleMs)}, render ${ms(s.renderMs)}`} color={tone(s.blockMs)} />
       <Stat label="Memory" value={ms(s.heapMb)} unit="MB" sub={`max ${ms(s.heapMbMax)}MB`} />
       <Stat label="Page size" value={s.dom == null ? '—' : s.dom.toLocaleString()} unit=" els" sub={`max ${s.domMax == null ? '—' : s.domMax.toLocaleString()}`} />
       {s.ageMax != null && <Stat label="Tab age" value={s.ageMax < 60 ? String(s.ageMax) : (s.ageMax / 60).toFixed(1)} unit={s.ageMax < 60 ? 'm' : 'h'} />}
-      {s.counters != null && <Stat label="Counters" value={String(s.counters)} sub={`${s.reports} reports${s.polling ? ` · ${s.polling} polling` : ''}`} />}
+      {s.counters != null && <Stat label="Counters" value={String(s.counters)} sub={`${s.reports} reports${s.polling ? `, ${s.polling} polling` : ''}`} />}
     </Grid>
   )
 }
@@ -219,14 +219,14 @@ export default function ClientHealthPanel() {
                 head={['Time', 'Page', 'Counts', 'Round trip', 'Ping', 'Lateness', 'Freezes', 'Slow frames', 'Messages', 'Top', 'Slowest script', 'Memory', 'Elements', 'Tab', 'Device']}
                 rows={[...d.minutes].reverse().map(m => [
                   new Date(m.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
-                  <span key="r">{m.route}{m.tr && m.tr !== 'websocket' ? <b style={{ color: 'var(--danger)' }}> · {m.tr}</b> : ''}{m.vis != null && m.vis < 0.9 ? <span style={{ color: 'var(--ink-3)' }}> · {Math.round(m.vis * 100)}% visible</span> : ''}</span>,
+                  <span key="r">{m.route}{m.tr && m.tr !== 'websocket' ? <b style={{ color: 'var(--danger)', marginLeft: '0.8em' }}>{m.tr}</b> : ''}{m.vis != null && m.vis < 0.9 ? <span style={{ color: 'var(--ink-3)', marginLeft: '0.8em' }}>{Math.round(m.vis * 100)}% visible</span> : ''}</span>,
                   m.counts || '',
                   <span key="rt" style={{ color: tone(m.rtP95) }}>{m.rtP50 == null ? '—' : `${m.rtP50} / ${m.rtP95}`}</span>,
                   ms(m.pingP50),
                   <span key="l" style={{ color: tone(m.lagP95) }}>{ms(m.lagP95)} / {ms(m.lagMax)}</span>,
                   ms(m.longTaskMs),
                   <span key="b" style={{ color: tone(m.blockMs) }}>{ms(m.blockMs)}</span>,
-                  `${ms(m.msgs)} · ${m.kb} KB`,
+                  `${ms(m.msgs)}, ${m.kb} KB`,
                   <span key="t" style={{ color: 'var(--ink-3)' }}>{m.top.slice(0, 3).map(([e, n, , t]) => `${e} ${n}${t ? ` (${t}ms)` : ''}`).join(', ')}</span>,
                   <span key="s" style={{ color: 'var(--ink-3)' }} title={m.scripts[0]?.[0]}>{m.scripts[0] ? `${m.scripts[0][1]}ms ${m.scripts[0][0].slice(0, 48)}` : '—'}</span>,
                   m.heapMb == null ? '—' : `${m.heapMb}MB`,
@@ -258,7 +258,7 @@ export default function ClientHealthPanel() {
               ms(c.msgs),
               c.heapMbMax == null ? '—' : `${c.heapMbMax}MB`,
               <span key="p" style={{ color: 'var(--ink-3)' }}>{c.route}</span>,
-              <span key="d" style={{ color: 'var(--ink-3)' }}>{c.device}{c.polling ? <b style={{ color: 'var(--danger)' }}> · polling</b> : ''}</span>,
+              <span key="d" style={{ color: 'var(--ink-3)' }}>{c.device}{c.polling ? <b style={{ color: 'var(--danger)', marginLeft: '0.8em' }}>polling</b> : ''}</span>,
               <span key="s" style={{ color: 'var(--ink-3)' }}>{ago(c.lastSeen, now)}</span>,
             ])}
           />

@@ -71,7 +71,7 @@ export default function BingoWindowAdmin({ live }: { live: { open: boolean; next
         {live && (
           <span style={{ fontSize: '0.85rem', fontWeight: 700, color: live.open ? 'var(--success)' : 'var(--muted-foreground)', fontVariantNumeric: 'tabular-nums' }}>
             {live.open ? 'Open' : 'Closed'}
-            {live.next != null && ` · ${live.open ? 'closes' : 'opens'} in ${countdown(live.next - now)}`}
+            {live.next != null && `, ${live.open ? 'closes' : 'opens'} in ${countdown(live.next - now)}`}
           </span>
         )}
       </div>

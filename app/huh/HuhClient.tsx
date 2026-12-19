@@ -95,7 +95,7 @@ export default function HuhClient() {
         }}>
           {rockCount.toLocaleString()}
           {viewers > 1 && (
-            <span style={{ fontWeight: 400, opacity: 0.8 }}> · {viewers.toLocaleString()} here</span>
+            <span style={{ fontWeight: 400, opacity: 0.8, marginLeft: '0.8em' }}>{viewers.toLocaleString()} here</span>
           )}
         </div>
       )}

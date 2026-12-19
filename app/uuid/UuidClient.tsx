@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { convertToTimestamp, formatDate, formatDateExact, formatTimeDiff } from '@/lib/countUuid'
+import MetaRow from '@/components/MetaRow'
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
@@ -46,8 +47,8 @@ function Readout({ label, timestamp }: { label: string; timestamp: number }) {
       <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink-1)', fontFamily: 'monospace' }}>
         {formatDateExact(timestamp)}
       </div>
-      <div style={{ fontSize: 12, color: '#9aa2b5', fontVariantNumeric: 'tabular-nums' }}>
-        {timestamp} · {formatDate(timestamp)}
+      <div style={{ fontSize: 12, color: 'var(--ink-3)', fontVariantNumeric: 'tabular-nums' }}>
+        <MetaRow items={[timestamp, formatDate(timestamp)]} />
       </div>
     </div>
   )
@@ -86,8 +87,8 @@ export default function UuidClient() {
                 <div style={{ fontSize: 17, fontWeight: 800, color: '#facc15' }}>
                   {formatTimeDiff(timestamp1, timestamp2)}
                 </div>
-                <div style={{ fontSize: 12, color: '#6b7280', fontVariantNumeric: 'tabular-nums' }}>
-                  {formatTimeDiff(timestamp1, timestamp2, true)} · {Math.abs(timestamp2 - timestamp1)} ms
+                <div style={{ fontSize: 12, color: 'var(--ink-3)', fontVariantNumeric: 'tabular-nums' }}>
+                  {formatTimeDiff(timestamp1, timestamp2, true)} ({Math.abs(timestamp2 - timestamp1).toLocaleString()} ms)
                 </div>
               </div>
             )}

@@ -5,6 +5,7 @@ import { calculateLevel, levelThresholds } from '@/lib/levels'
 import type { Item } from '@/lib/types'
 
 import { API } from '@/lib/apiBase'
+import MetaRow from '@/components/MetaRow'
 
 const SEASON = 1
 
@@ -102,9 +103,11 @@ export default function RewardsClient({ xp, initialItems, isLoggedIn }: Props) {
           }}>
             Level {currentLevel}
           </div>
-          <div style={{ fontSize: 13, color: '#888', fontVariantNumeric: 'tabular-nums' }}>
-            {xp.toLocaleString()} XP
-            {nextLevel && ` · ${(nextLevel.minXP - xp).toLocaleString()} to level ${nextLevel.level}`}
+          <div style={{ fontSize: 13, color: 'var(--ink-3)', fontVariantNumeric: 'tabular-nums' }}>
+            <MetaRow items={[
+              `${xp.toLocaleString()} XP`,
+              nextLevel && `${(nextLevel.minXP - xp).toLocaleString()} to level ${nextLevel.level}`,
+            ]} />
           </div>
         </div>
 

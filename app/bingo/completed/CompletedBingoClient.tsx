@@ -9,6 +9,7 @@ import { formatClock } from '@/lib/paceScale'
 import Boundary from '@/components/Boundary'
 
 import { API } from '@/lib/apiBase'
+import MetaRow from '@/components/MetaRow'
 const PAGE = 25
 
 interface Member {
@@ -135,9 +136,7 @@ function GameCard({ game }: { game: Game }) {
         </div>
 
         <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
-          {playedAt}
-          {duration != null && <> · {formatClock(duration)}</>}
-          {' · '}hosted by {game.host}
+          <MetaRow items={[playedAt, duration != null && formatClock(duration), `hosted by ${game.host}`]} />
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>

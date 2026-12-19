@@ -300,7 +300,7 @@ export default function ChallengeForm({
           {issues.length > 0 && (
             <div style={{ marginBottom: 8 }}>
               <Banner kind="warn">
-                {issues.join(' · ')} - chain advance looks for the next sequence exactly, so a gap stops progression.
+                {issues.join('; ')}. Chain advance looks for the next sequence exactly, so a gap stops progression.
               </Banner>
             </div>
           )}

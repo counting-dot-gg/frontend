@@ -8,6 +8,7 @@ import { RankIconBadge } from '@/components/rank/RankIconBadge'
 import { avatarUrl } from '@/lib/counterUtils'
 
 import { API } from '@/lib/apiBase'
+import MetaRow from '@/components/MetaRow'
 
 type RankSeason = { id: number; name: string; endedAt: string | null }
 
@@ -123,9 +124,11 @@ function ChallengeCard({ challenge, threadName }: { challenge: RankChallenge; th
           </span>
         </div>
       </div>
-      <div style={{ marginTop: 6, fontSize: '0.75rem', color: 'rgb(var(--ink-rgb) / 0.35)' }}>
-        Target: {challenge.target.toLocaleString()}
-        {challenge.params && ` · ${Object.entries(challenge.params).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(', ')}`}
+      <div style={{ marginTop: 6, fontSize: '0.75rem', color: 'var(--ink-3)' }}>
+        <MetaRow items={[
+          `Target: ${challenge.target.toLocaleString()}`,
+          challenge.params && Object.entries(challenge.params).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(', '),
+        ]} />
       </div>
       {completers.length > 0 && (
         <div style={{ marginTop: 8 }}>
@@ -302,8 +305,8 @@ export default function RankClient({ username, isAdmin, threads }: Props) {
               <h1 style={{ margin: 0, fontSize: '1.8rem', fontWeight: 800, color: 'var(--ink-1)' }}>Sitewide Rank</h1>
             </div>
             {activeSeason && (
-              <p style={{ margin: '2px 0 0 44px', fontSize: '0.85rem', color: 'rgb(var(--ink-rgb) / 0.5)' }}>
-                {activeSeason.name}{activeSeason.endedAt == null ? ' · Active' : ` · Ended ${new Date(Number(activeSeason.endedAt)).toLocaleDateString()}`}
+              <p style={{ margin: '2px 0 0 44px', fontSize: '0.85rem', color: 'var(--ink-3)' }}>
+                <MetaRow items={[activeSeason.name, activeSeason.endedAt == null ? 'Active' : `Ended ${new Date(Number(activeSeason.endedAt)).toLocaleDateString()}`]} />
               </p>
             )}
           </div>
@@ -524,7 +527,7 @@ export default function RankClient({ username, isAdmin, threads }: Props) {
                 {selectedThread && (
                   <div style={{ marginBottom: 16 }}>
                     <h3 style={{ color: 'var(--gold)', margin: '0 0 10px', fontSize: '1rem' }}>
-                      {selectedThread === '__sitewide__' ? 'Sitewide' : threadNameMap.get(selectedThread) ?? selectedThread.slice(0, 8)} · All ranks
+                      <MetaRow items={[selectedThread === '__sitewide__' ? 'Sitewide' : threadNameMap.get(selectedThread) ?? selectedThread.slice(0, 8), 'All ranks']} />
                     </h3>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       {threadViewChallenges.map(c => (
@@ -537,7 +540,7 @@ export default function RankClient({ username, isAdmin, threads }: Props) {
                 {selectedCell && (
                   <div>
                     <h3 style={{ color: RANK_COLORS[selectedCell.rank] ?? 'var(--ink-1)', margin: '0 0 10px', fontSize: '1rem', textTransform: 'capitalize' }}>
-                      {selectedCell.threadUuid ? threadNameMap.get(selectedCell.threadUuid) ?? selectedCell.threadUuid.slice(0, 8) : 'Sitewide'} · {selectedCell.rank}
+                      <MetaRow items={[selectedCell.threadUuid ? threadNameMap.get(selectedCell.threadUuid) ?? selectedCell.threadUuid.slice(0, 8) : 'Sitewide', selectedCell.rank]} />
                     </h3>
                     {challengesLoading ? (
                       <div style={{ padding: 16, color: 'rgb(var(--ink-rgb) / 0.5)' }}>Loading…</div>

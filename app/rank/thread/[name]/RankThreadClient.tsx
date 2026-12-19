@@ -6,6 +6,7 @@ import { RankIconBadge } from '@/components/rank/RankIconBadge'
 import ThresholdLeaderboard, { type ThresholdKind } from '@/components/rank/ThresholdLeaderboard'
 import { RANK_ORDER, formatClockTime, getChallengeTitle, type RankName } from '@/lib/rankUtils'
 import { avatarUrl } from '@/lib/counterUtils'
+import MetaRow from '@/components/MetaRow'
 
 export interface LeaderboardEntry {
   counterUuid: string
@@ -89,13 +90,13 @@ export default function RankThreadClient({
 
         <h1 className="mt-3 text-3xl font-bold tracking-tight">{threadTitle}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {season
-            ? <><strong className="text-foreground">{season.name}</strong>{season.endedAt == null ? ' · active' : ''}</>
-            : 'No season data.'}
-          {' · '}
-          <Link href={`/thread/${encodeURIComponent(threadName)}`} className="text-primary hover:underline underline-offset-4">
-            open thread
-          </Link>
+          <MetaRow items={[
+            season ? <strong className="text-foreground">{season.name}</strong> : 'No season data.',
+            season?.endedAt == null && season && 'active',
+            <Link key="open" href={`/thread/${encodeURIComponent(threadName)}`} className="text-primary underline underline-offset-4">
+              open thread
+            </Link>,
+          ]} />
         </p>
 
         <h2 className="mt-8 mb-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">

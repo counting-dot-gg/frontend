@@ -63,7 +63,7 @@ export default function RulesAgreement({ onDone }: { onDone: () => void }) {
                     : 'bg-primary/15 text-primary')
                 }
               >
-                {agreed[i] ? (expanded[i] ? 'Agreed · Hide' : 'Agreed') : 'Click to agree'}
+                {agreed[i] ? (expanded[i] ? 'Hide' : 'Agreed') : 'Click to agree'}
               </span>
             </button>
 

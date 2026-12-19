@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import { API } from '@/lib/apiBase'
 import Field from './Field'
+import MetaRow from '@/components/MetaRow'
 
 export interface PendingCounter {
   uuid: string
@@ -184,9 +185,7 @@ export default function ApproveClient({
                           </div>
 
                           <div className="mt-1 font-mono text-[11px] text-muted-foreground break-all">
-                            {c.uuid}
-                            {c.signedUpAt ? ` · signed up ${c.signedUpAt}` : ''}
-                            {c.discordId ? ` · discord ${c.discordId}` : ''}
+                            <MetaRow items={[c.uuid, c.signedUpAt && `signed up ${c.signedUpAt}`, c.discordId && `discord ${c.discordId}`]} />
                           </div>
 
                           <button

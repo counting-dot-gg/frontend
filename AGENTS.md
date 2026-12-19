@@ -18,6 +18,10 @@ If a screen needs a sentence to explain itself, the design is wrong: fix the lay
 
 Check light and dark mode; use theme tokens (`var(--foreground)`, `var(--muted-foreground)`, …), never hard-coded colours.
 
+# UI: no "·" separators
+
+Never join items with a middle dot ("pull · Aug 28 · 1 comment"). Put runs of metadata in `components/MetaRow.tsx`, which spaces them with a gap. In a single string, use words or plain punctuation: "Load 25 more (300 left)", "need 45/50 (90%)", line breaks in tooltips.
+
 # Checks
 
 Run `npx tsc --noEmit` and `npm run lint` before finishing a change. `eslint-suppressions.json` holds the lint errors the code had when the repo opened: never add to it. When a change fixes some of them, run `npx eslint --prune-suppressions` so they can't come back.

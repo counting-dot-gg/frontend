@@ -4,6 +4,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import DOMPurify from 'dompurify'
 import { LC_THREAD_ID } from '@/lib/reddit'
 import type { LagStats, RedditAbout } from './useRedditFeed'
+import MetaRow from '@/components/MetaRow'
 
 const label: React.CSSProperties = {
   fontSize: 10, letterSpacing: '0.2em', textTransform: 'uppercase',
@@ -214,10 +215,10 @@ export function RedditLagTab({ lag, latency, status }: {
               )
             })}
           </div>
-          <div style={{ fontSize: 10, color: '#555', marginTop: 4 }}>
-            {signed
-              ? `▲ Reddit slower than predicted · ▼ faster · scale ±${bound}ms`
-              : `scale 0–${bound}ms · lower is better`}
+          <div style={{ fontSize: 10, color: 'var(--ink-3)', marginTop: 4 }}>
+            <MetaRow items={signed
+              ? ['▲ Reddit slower than predicted', '▼ faster', `scale ±${bound}ms`]
+              : [`scale 0–${bound}ms`, 'lower is better']} />
           </div>
         </div>
       )}

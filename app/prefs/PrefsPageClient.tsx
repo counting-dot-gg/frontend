@@ -112,7 +112,7 @@ function OptionStat({ stats, option }: { stats: Record<string, number> | undefin
       color: isTop && pct > 0 ? '#f97316' : 'var(--ink-3)',
       fontWeight: isTop ? 700 : 400,
     }}>
-      {pct}% {isTop && pct > 0 ? '· most used' : ''}
+      {pct}%{isTop && pct > 0 ? ' most used' : ''}
     </span>
   )
 }

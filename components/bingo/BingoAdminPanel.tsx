@@ -35,7 +35,7 @@ export default function BingoAdminPanel({ state, brush, onBrushChange, pending, 
       <div style={{
         fontSize: 10, fontWeight: 800, letterSpacing: '0.07em', color: '#f59e0b',
       }}>
-        ADMIN · TEST
+        ADMIN TEST
       </div>
 
       <div>

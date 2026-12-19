@@ -170,9 +170,6 @@ export default function EmojiAutocomplete({ inputRef, onInsert, onHandlerReady }
           </span>
         </div>
       ))}
-      <div style={{ padding: '3px 10px 4px', fontSize: '0.6rem', color: 'rgb(var(--ink-rgb) / 0.2)' }}>
-        ↑↓ navigate · Tab/Enter select · Esc close
-      </div>
     </div>
   )
 }

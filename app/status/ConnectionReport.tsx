@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getSocket } from '@/lib/socket'
 import { card } from './StatusClient'
+import MetaRow from '@/components/MetaRow'
 
 type Cause =
   | 'ok' | 'background' | 'server' | 'everyone' | 'dropped' | 'device' | 'internet'
@@ -102,7 +103,9 @@ function Strip({ minutes, from, to, selected, onPick }: {
           key={m.t}
           type="button"
           onClick={() => onPick(m.t)}
-          title={`${clock(m.t)} · ${CAUSES[m.cause].label} · ${ms(m.rt ?? m.ping)}`}
+          title={`${clock(m.t)}
+${CAUSES[m.cause].label}
+${ms(m.rt ?? m.ping)}`}
           style={{
             position: 'absolute', top: 0, bottom: 0, padding: 0, border: 'none', cursor: 'pointer',
             left: `${((m.t - from) / total) * 100}%`, width: `max(2px, ${(60_000 / total) * 100}%)`,
@@ -148,7 +151,7 @@ function Proof({ m }: { m: MinuteRow }) {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
           {m.drops.map(d => (
             <span key={`${d.side}${d.at}`} style={{ fontSize: 12, padding: '2px 8px', borderRadius: 999, background: 'rgb(var(--ink-rgb) / 0.08)', color: 'var(--ink-2)' }}>
-              {clock(d.at)} · {d.side === 'server' ? 'server saw' : 'you saw'} {REASONS[d.reason] ?? d.reason}{d.downMs != null && ` · ${ms(d.downMs)}`}
+              <MetaRow items={[clock(d.at), `${d.side === 'server' ? 'server saw' : 'you saw'} ${REASONS[d.reason] ?? d.reason}`, d.downMs != null && ms(d.downMs)]} />
             </span>
           ))}
         </div>

@@ -368,7 +368,7 @@ function HostRoster({ state, meUuid, pending, send }: {
       >
         <span style={{ flex: 1, textAlign: 'left' }}>Teams</span>
         <span style={{ fontSize: 11, opacity: 0.55, fontWeight: 600 }}>
-          {players}{locked ? ` · ${locked} locked` : ''}
+          {players}{locked ? `, ${locked} locked` : ''}
         </span>
         <Chevron open={open} />
       </button>

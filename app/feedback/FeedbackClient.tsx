@@ -8,6 +8,7 @@ import {
   feedbackApi, feedbackDate, KIND_META, STATUS_META,
   type FeedbackItem, type FeedbackKind, type FeedbackStatus,
 } from '@/lib/feedback'
+import MetaRow from '@/components/MetaRow'
 
 type Sort = 'top' | 'new'
 
@@ -270,9 +271,12 @@ function Row({ item, expanded, detail, canPost, isStaff, meUuid, onToggle, onVot
             <Badge fill={st.fill} ink={st.ink}>{st.label}</Badge>
             {item.isPrivate && <Badge fill="rgba(148,163,184,0.16)" ink="#94a3b8">🔒 Private</Badge>}
           </div>
-          <div style={{ fontSize: 11, opacity: 0.55, marginTop: 3 }}>
-            {item.author.username} · {feedbackDate(item.createdAt)}
-            {item.commentCount > 0 && ` · ${item.commentCount} comment${item.commentCount === 1 ? '' : 's'}`}
+          <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 3 }}>
+            <MetaRow items={[
+              item.author.username,
+              feedbackDate(item.createdAt),
+              item.commentCount > 0 && `${item.commentCount} comment${item.commentCount === 1 ? '' : 's'}`,
+            ]} />
           </div>
         </button>
       </div>

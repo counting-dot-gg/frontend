@@ -345,7 +345,7 @@ export default function PadLayoutEditor({ value, onChange, entries }: Props) {
                   )}
                   {triggerOptions.map(t => (
                     <option key={t.triggerKey} value={t.triggerKey}>
-                      {triggerLabel(t.triggerKey)} · {MACRO_TYPE_LABEL[t.macroType]}
+                      {triggerLabel(t.triggerKey)}: {MACRO_TYPE_LABEL[t.macroType]}
                     </option>
                   ))}
                 </select>

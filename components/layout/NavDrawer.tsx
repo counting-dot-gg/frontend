@@ -10,6 +10,7 @@ import { LEVEL_COLOR, useSiteStatus } from '@/lib/siteStatus'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import MetaRow from '@/components/MetaRow'
 
 const navLinks = [
   { href: '/',             label: 'Home',         icon: Home },
@@ -131,7 +132,7 @@ function BuildStamp() {
   const slot = (process.env.NEXT_PUBLIC_BUILD_SLOT || '').replace(/^\./, '')
   return (
     <p className="text-left text-[11px] text-muted-foreground tabular-nums" suppressHydrationWarning>
-      built {at.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {ago}{slot ? ` · ${slot}` : ''}
+      <MetaRow items={[`built ${at.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`, ago, slot]} />
     </p>
   )
 }

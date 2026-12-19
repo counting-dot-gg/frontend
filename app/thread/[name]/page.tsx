@@ -226,12 +226,10 @@ export async function generateMetadata({ params }: { params: Promise<{ name: str
   if (!thread) return { title: 'Thread not found | counting.gg' }
 
   const title = `${thread.title} | counting.gg`
-  const parts: string[] = []
-  if (thread.description) parts.push(thread.description)
-  parts.push(`${threadCategory(thread)} counting thread`)
-  if (stats?.totalCounts) parts.push(`${stats.totalCounts.toLocaleString()} total counts`)
-  if (stats?.topCounterName) parts.push(`led by ${stats.topCounterName}`)
-  const description = parts.join(' · ')
+  const facts: string[] = [`${threadCategory(thread)} counting thread`]
+  if (stats?.totalCounts) facts.push(`${stats.totalCounts.toLocaleString()} total counts`)
+  if (stats?.topCounterName) facts.push(`led by ${stats.topCounterName}`)
+  const description = [thread.description, `${facts.join(', ')}.`].filter(Boolean).join(' ')
 
   return {
     title,

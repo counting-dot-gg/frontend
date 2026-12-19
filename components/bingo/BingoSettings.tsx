@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import type { BingoGameState } from '@/lib/bingo'
 import { Chevron } from './GameBits'
+import MetaRow from '@/components/MetaRow'
 
 const RANKS = [
   'bronze', 'silver', 'gold', 'platinum', 'emerald',
@@ -72,7 +73,7 @@ export default function BingoSettings({ state, isHost, pending, send }: Props) {
       >
         <span style={{ flex: 1, textAlign: 'left' }}>Settings</span>
         <span style={{ fontSize: 11, opacity: 0.55, fontWeight: 600 }}>
-          {RANKS.includes(game.rank as typeof RANKS[number]) ? game.rank : 'bronze'} · {game.mode}
+          <MetaRow items={[RANKS.includes(game.rank as typeof RANKS[number]) ? game.rank : 'bronze', game.mode]} />
         </span>
         <Chevron open={open} />
       </button>

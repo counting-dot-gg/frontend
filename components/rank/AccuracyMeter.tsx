@@ -43,8 +43,8 @@ export function AccuracyMeter({ window: rleWindow, windowSize, minAccuracyPercen
         <span style={{ fontSize: '0.7rem', color: '#888' }}>
           {animatedValidCount}/{animatedEffective} Attempts
         </span>
-        <span style={{ fontSize: '0.7rem', color: '#888' }}>
-          need {needValid}/{windowSize} · {minAccuracyPercent}%
+        <span style={{ fontSize: '0.7rem', color: 'var(--ink-3)' }}>
+          need {needValid}/{windowSize} ({minAccuracyPercent}%)
         </span>
       </div>
       {buckets.length === 0 ? (

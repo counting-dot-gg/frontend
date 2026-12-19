@@ -51,6 +51,7 @@ function displayCount(latest: LatestCount | undefined, validationType?: string, 
 }
 
 import { API } from '@/lib/apiBase'
+import MetaRow from '@/components/MetaRow'
 
 const SLANT = 'polygon(20px 0, 100% 0, calc(100% - 20px) 100%, 0 100%)'
 
@@ -586,9 +587,8 @@ function BlogRailBase({
                 }}>
                   {featured.title}
                 </div>
-                <div style={{ marginTop: 2, fontSize: 11, color: 'rgba(36,28,18,0.55)' }}>
-                  {featured.author?.username}
-                  {blogDate(featured.timestamp) && ` · ${blogDate(featured.timestamp)}`}
+                <div style={{ marginTop: 2, fontSize: 11, color: 'rgba(36,28,18,0.72)' }}>
+                  <MetaRow items={[featured.author?.username, blogDate(featured.timestamp)]} />
                 </div>
               </div>
             </div>
@@ -1155,7 +1155,7 @@ function BoardColumn({ caption, rows, basis }: {
             e.currentTarget.style.color = 'rgba(36,28,18,0.72)'
           }}
         >
-          Load {Math.min(PAGE_SIZE, more)} more · {more.toLocaleString()} left
+          Load {Math.min(PAGE_SIZE, more)} more ({more.toLocaleString()} left)
         </button>
       )}
     </div>

@@ -143,7 +143,7 @@ export default function AdminStatsClient() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
             <div>
               <strong>{job.kind}</strong>
-              {job.target && <span style={{ color: 'var(--ink-3)' }}> · {job.target}</span>}
+              {job.target && <span style={{ color: 'var(--ink-3)', marginLeft: '0.8em' }}>{job.target}</span>}
               <span style={{
                 marginLeft: 8, fontSize: 11, padding: '1px 7px', borderRadius: 999,
                 background: job.status === 'running' ? 'rgba(59,130,246,0.18)'

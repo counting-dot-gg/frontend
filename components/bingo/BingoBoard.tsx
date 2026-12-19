@@ -367,7 +367,7 @@ const Cell = memo(function Cell({ index, square, teams, density, lockout, onSqua
       aria-label={label}
       data-spread-cell={spreadable ? '' : undefined}
       title={[label, getProgressLabel(src, seen.progressValue), disp.exact]
-        .filter(Boolean).join(' · ')}
+        .filter(Boolean).join('\n')}
       style={{
         textDecoration: 'none',
         position: 'relative',

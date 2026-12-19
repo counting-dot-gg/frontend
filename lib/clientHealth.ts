@@ -223,7 +223,7 @@ export class ClientHealth {
     for (const sc of e.scripts ?? []) {
       const file = (sc.sourceURL || '').split('/').pop()?.split('?')[0] || ''
       const fn = sc.sourceFunctionName || '(anon)'
-      const key = `${sc.invoker || sc.invokerType || '?'} · ${fn}${file ? ` @ ${file}:${sc.sourceCharPosition ?? 0}` : ''}`.slice(0, 160)
+      const key = `${sc.invoker || sc.invokerType || '?'}: ${fn}${file ? ` @ ${file}:${sc.sourceCharPosition ?? 0}` : ''}`.slice(0, 160)
       const v = this.loafScripts.get(key) ?? { ms: 0, n: 0, forced: 0 }
       v.ms += sc.duration
       v.n++

@@ -11,6 +11,7 @@ import {
   type BingoGameState, type BingoSquare as LiveSquare,
 } from '@/lib/bingo'
 import { scoreGame, type BingoGameView } from '@/lib/bingoResult'
+import MetaRow from '@/components/MetaRow'
 
 type Member = BingoGameView['members'][number]
 
@@ -67,10 +68,11 @@ export default function GameDetailClient({ game }: { game: BingoGameView }) {
         </Link>
       </div>
       <div style={{ color: 'var(--muted-foreground)', fontSize: 13, margin: '4px 0 18px', fontVariantNumeric: 'tabular-nums' }}>
-        {game.host}
-        {playedAt ? ` · ${playedAt}` : ''}
-        {durationMs != null ? ` · ${formatClock(durationMs / 1000)}` : ''}
-        {game.timeLimitSeconds ? ` / ${formatClock(game.timeLimitSeconds)}` : ''}
+        <MetaRow items={[
+          game.host,
+          playedAt,
+          durationMs != null && `${formatClock(durationMs / 1000)}${game.timeLimitSeconds ? ` / ${formatClock(game.timeLimitSeconds)}` : ''}`,
+        ]} />
       </div>
 
       <div style={{

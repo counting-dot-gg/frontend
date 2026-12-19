@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { truncatedPercent } from '@/lib/pct'
 
+const GAP = ' '
+
 const API = ''
 
 const INK = '#241C12'
@@ -142,10 +144,10 @@ export function MsCoverageExplorer({
     const mineHere = myClaimsByHour?.[level.hour] ?? 0
     levelSummary = (
       <>
-        {pad(level.hour)}:00 · {claimedHere.toLocaleString()}/{U.perHour.toLocaleString()}
+        <span style={{ marginRight: '0.8em' }}>{pad(level.hour)}:00</span>{claimedHere.toLocaleString()}/{U.perHour.toLocaleString()}
         {hasMine && mineHere > 0 && (
-          <span style={{ color: MINE }}>
-            {'  ·  '}you counted {mineHere.toLocaleString()} first
+          <span style={{ color: MINE, marginLeft: '0.8em' }}>
+            you counted {mineHere.toLocaleString()} first
           </span>
         )}
       </>
@@ -155,7 +157,7 @@ export function MsCoverageExplorer({
     for (const b of msBits) n += POPCOUNT[b]
     levelSummary = (
       <>
-        {secondLabel(level.hour, level.second)} · {n}/{U.perSecond}
+        <span style={{ marginRight: '0.8em' }}>{secondLabel(level.hour, level.second)}</span>{n}/{U.perSecond}
       </>
     )
   }
@@ -257,8 +259,8 @@ export function MsCoverageExplorer({
           <>
             {claimed.toLocaleString()}/{total.toLocaleString()}
             {myClaims !== null && myClaims > 0 && (
-              <span style={{ color: MINE }}>
-                {'  ·  '}you counted {myClaims.toLocaleString()} first
+              <span style={{ color: MINE, marginLeft: '0.8em' }}>
+                you counted {myClaims.toLocaleString()} first
               </span>
             )}
           </>
@@ -301,9 +303,9 @@ function HourBars({
             onClick={() => onPick(d.hour)}
             onMouseEnter={() =>
               setHover(
-                `${pad(d.hour)}:00 · ${d.claimed.toLocaleString()}/${U.perHour.toLocaleString()}` +
+                `${pad(d.hour)}:00${GAP}${d.claimed.toLocaleString()}/${U.perHour.toLocaleString()}` +
                   (minePerHour && minePerHour[d.hour] > 0
-                    ? `  ·  you counted ${minePerHour[d.hour].toLocaleString()} first`
+                    ? `${GAP}you counted ${minePerHour[d.hour].toLocaleString()} first`
                     : ''),
               )
             }
@@ -440,7 +442,7 @@ function SecondGrid({
               onClick={() => onPick(s)}
               onMouseEnter={() =>
                 setHover(
-                  `${secondLabel(hour, s)} · ${n}/${U.perSecond}`,
+                  `${secondLabel(hour, s)}${GAP}${n}/${U.perSecond}`,
                 )
               }
               onMouseLeave={() => setHover(null)}
@@ -561,7 +563,7 @@ function MsGrid({
         key={ms}
         onMouseEnter={() =>
           setHover(
-            `${secondLabel(hour, second)}.${pad(ms, U.decimals)} · ` +
+            `${secondLabel(hour, second)}.${pad(ms, U.decimals)}${GAP}` +
               (!on ? 'free' : isMine ? 'yours' : ownerName || 'claimed'),
           )
         }
@@ -603,7 +605,7 @@ function MsGrid({
           {mineHere && (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 800 }}>
               <span style={{ width: 8, height: 8, borderRadius: 2, background: colourOf.get(myUuid!) ?? MINE, boxShadow: `0 0 0 1.5px ${INK}` }} />
-              you · {mineHere.claims}
+              you <span style={{ opacity: 0.7 }}>{mineHere.claims}</span>
             </span>
           )}
           {owners.tally
@@ -612,7 +614,7 @@ function MsGrid({
             .map((t) => (
               <span key={t.counterUuid} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                 <span style={{ width: 8, height: 8, borderRadius: 2, background: ownerColour(t.counterUuid, t.color) }} />
-                {t.name ?? t.counterUuid.slice(0, 8)} · {t.claims}
+                {t.name ?? t.counterUuid.slice(0, 8)} <span style={{ opacity: 0.7 }}>{t.claims}</span>
               </span>
             ))}
           {owners.tally.length > 9 && (

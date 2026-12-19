@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
         <SunGlow />
         <Scrim />
 
-        <CardHeader subject="Number Shuffle" right={daily ? `Daily · ${daily}` : 'Freeplay'} />
+        <CardHeader subject="Number Shuffle" right={daily ? `Daily ${daily}` : 'Freeplay'} />
 
         <div style={{
           display: 'flex', flex: 1,

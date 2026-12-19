@@ -114,7 +114,7 @@ function span(sec: number | null | undefined): string {
 
 function diskSub(size: number | null | undefined, days: number | null | undefined): string | undefined {
   if (!size) return undefined
-  const left = days != null && days < 3650 ? ` · ~${days < 2 ? days.toFixed(1) : Math.round(days)}d left` : ''
+  const left = days != null && days < 3650 ? `, ~${days < 2 ? days.toFixed(1) : Math.round(days)}d left` : ''
   return `of ${fmtNum(size)} GB${left}`
 }
 
@@ -284,7 +284,7 @@ export default function StatusClient({ staff = false, signedIn = false }: { staf
             <Stat label="Site uptime (30d)" value={fmtUptime(now.siteUptime)} unit="%" />
             <Stat label="Socket uptime (30d)" value={fmtUptime(now.socketUptime)} unit="%" />
             {cities.map(c => (
-              <Stat key={c.name} label={`Ping · ${cityName(c.name)}`} value={fmtNum(c.ms)} unit="ms" />
+              <Stat key={c.name} label={`Ping ${cityName(c.name)}`} value={fmtNum(c.ms)} unit="ms" />
             ))}
             <Stat label="Cert expires in" value={now.certDays != null ? `${Math.floor(now.certDays)}d` : '–'} />
           </Grid>
@@ -431,7 +431,7 @@ export default function StatusClient({ staff = false, signedIn = false }: { staf
               <span style={{ width: 8, height: 8, borderRadius: 999, flex: 'none', alignSelf: 'center',
                 background: inc.end == null ? 'var(--danger)' : 'var(--ink-3)' }} />
               <span style={{ flex: 1, color: 'var(--ink-1)', fontWeight: 600 }}>
-                {inc.title}{inc.where && <span style={{ color: 'var(--ink-3)', fontWeight: 400 }}> · {inc.where}</span>}
+                {inc.title}{inc.where && <span style={{ color: 'var(--ink-3)', fontWeight: 400, marginLeft: '0.8em' }}>{inc.where}</span>}
               </span>
               <span style={{ color: 'var(--ink-3)', whiteSpace: 'nowrap' }}>
                 {new Date(inc.start).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}

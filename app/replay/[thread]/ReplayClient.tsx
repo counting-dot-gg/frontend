@@ -4,6 +4,7 @@ import { scaleY, Y_TICKS, formatDuration } from '@/lib/paceScale'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReplayPost } from './page'
 import { buildRowHTML, defaultRenderPrefs, setRowInteractive, setRowThreadName, type PostRow } from '@/components/thread/ThreadView'
+import MetaRow from '@/components/MetaRow'
 
 const REPLAY_RENDER_PREFS = defaultRenderPrefs()
 
@@ -590,7 +591,7 @@ function PacePanel({ pace }: { pace: PaceStats }) {
         Pace Analysis
         {pace.replayType !== 'range' && (
           <span style={{ marginLeft: 8, color: pace.replayType === 'get' ? 'var(--gold)' : 'var(--primary)', letterSpacing: '0.15em' }}>
-            · {pace.replayType.toUpperCase()} ({pace.replayType === 'get' ? pace.getSize : pace.splitSize} counts)
+            {pace.replayType.toUpperCase()} ({pace.replayType === 'get' ? pace.getSize : pace.splitSize} counts)
           </span>
         )}
       </div>
@@ -729,8 +730,10 @@ export default function ReplayClient({ threadName, threadTitle, validationType, 
         </a>
         <h1 style={{ margin: '4px 0 2px', fontSize: '1.4rem', fontWeight: 700 }}>Replay</h1>
         <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)' }}>
-          {startNum != null && <>Counts #{startNum.toLocaleString()}{endNum != null ? ` – #${endNum.toLocaleString()}` : '+'}</>}
-          {' · '}{posts.length.toLocaleString()} posts loaded
+          <MetaRow items={[
+            startNum != null && `Counts #${startNum.toLocaleString()}${endNum != null ? ` – #${endNum.toLocaleString()}` : '+'}`,
+            `${posts.length.toLocaleString()} posts loaded`,
+          ]} />
         </div>
       </div>
 

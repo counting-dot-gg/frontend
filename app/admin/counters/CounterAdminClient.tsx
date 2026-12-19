@@ -264,7 +264,7 @@ export default function CounterAdminClient() {
             >
               ← Prev
             </button>
-            <span>Page {data.page} of {data.pageCount || 1} · {data.total.toLocaleString()} accounts</span>
+            <span>Page {data.page} of {data.pageCount || 1}, {data.total.toLocaleString()} accounts</span>
             <button
               onClick={() => setPage(p => p + 1)}
               disabled={page >= data.pageCount}
