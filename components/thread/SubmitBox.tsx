@@ -26,6 +26,7 @@ import {
 } from '@/lib/macroRuntime'
 import type { MacroActionType, MacroComboId, MacroEntry } from '@/lib/macroUtils'
 import { normalizeMacroTriggerKey } from '@/lib/macroUtils'
+import { practiceSent } from '@/lib/ghosts'
 
 const EmojiAutocomplete = dynamic(() => import('./EmojiAutocomplete'), { ssr: false })
 
@@ -43,6 +44,7 @@ interface SubmitBoxProps {
   threadPostBans?: string[]
   threadUpdatableBy?: string[]
   threadValidationType?: string
+  syncThread?: boolean
   isTugOfWarStalled?: () => boolean
   macroRuntime?: ActiveMacroRuntime | null
   macrosEnabled?: boolean
@@ -76,7 +78,7 @@ export default function SubmitBox({
   threadName, padHidden = false, socket, isLive, isLoggedIn, pendingHashesRef, inline,
   onSubmit, fixedIntervalMs, placeholder, forceClearMode,
   userUUID, userRoles, threadLocked, threadPostBans, threadUpdatableBy,
-  threadValidationType, isTugOfWarStalled, macroRuntime, macrosEnabled = true, onMacrosEnabledChange,
+  threadValidationType, syncThread = false, isTugOfWarStalled, macroRuntime, macrosEnabled = true, onMacrosEnabledChange,
 }: SubmitBoxProps) {
   const slowThread = threadValidationType === 'bars'
 
@@ -395,11 +397,14 @@ export default function SubmitBox({
     })
 
     lastSubmitPerf.current = now
+    if (syncThread) {
+      practiceSent(text)
+    }
 
     await applyClear()
     fitHeight(input)
     refocusAfterSubmit()
-  }, [socket, isLive, threadName, showFeedback, pendingHashesRef, applyClear, macroRuntime, macrosEnabled, slowThread, isTugOfWarStalled, onSubmit, fixedIntervalMs, runCooldown, flushOutbox, refocusAfterSubmit])
+  }, [socket, isLive, threadName, showFeedback, pendingHashesRef, applyClear, macroRuntime, macrosEnabled, slowThread, isTugOfWarStalled, onSubmit, fixedIntervalMs, runCooldown, flushOutbox, refocusAfterSubmit, syncThread])
 
   const emojiKeyHandlerRef = useRef<((e: React.KeyboardEvent<HTMLTextAreaElement>) => boolean) | null>(null)
   const onEmojiHandlerReady = useCallback((fn: ((e: React.KeyboardEvent<HTMLTextAreaElement>) => boolean) | null) => {
@@ -653,7 +658,7 @@ export default function SubmitBox({
             background: 'var(--thread-line)',
             border: `1px solid ${borderColor}`,
             borderRadius: 8,
-            padding: `8px ${showKeyboardToggle ? 64 : 34}px 8px 12px`,
+            padding: `8px ${(showKeyboardToggle ? 64 : 34)}px 8px 12px`,
             ...padRing('main'),
             fontSize: 16, color: 'var(--thread-ink)', outline: 'none',
             transition: 'border-color 0.1s', fontFamily: 'monospace',

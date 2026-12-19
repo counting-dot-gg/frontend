@@ -1,4 +1,5 @@
 import type { Socket } from 'socket.io-client'
+import { noteServerClock } from './serverClock'
 
 export interface RawSample {
   roundTripMs: number
@@ -193,6 +194,7 @@ export class LatencyReporter {
 
     if (typeof s !== 'number') return
     this.offsets.push({ rtt, offset: s - (t + now) / 2 })
+    noteServerClock(rtt, s - (t + now) / 2)
     if (this.offsets.length > OFFSET_WINDOW) this.offsets.shift()
   }
 
