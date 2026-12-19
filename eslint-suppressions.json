@@ -389,9 +389,6 @@
   "components/thread/MacrosPanel.tsx": {
     "@next/next/no-html-link-for-pages": {
       "count": 2
-    },
-    "react-hooks/refs": {
-      "count": 1
     }
   },
   "components/thread/PrefsEditor.tsx": {

@@ -3,13 +3,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import {
-  type MacroEntryDraft, type MacroEntryType, type MacroPreset, type MacroPresetVersion,
+  type MacroActionType, type MacroEntryDraft, type MacroEntryType, type MacroPreset, type MacroPresetVersion,
   ACTION_LABEL, ACTION_OPTIONS, COMBO_LABEL, COMBO_OPTIONS, HANDLE_REGEX,
   MACRO_TYPE_LABEL, MACRO_TYPE_OPTIONS, MAX_REPEAT,
   defaultEntryByType, isPadOnlyTrigger, nextPadOnlyTrigger, normalizeMacroTriggerKey, triggerLabel, validateEntries,
 } from '@/lib/macroUtils'
 
 import { API } from '@/lib/apiBase'
+import { X } from 'lucide-react'
+import { planKeyboard, triggerOfKey, type DrawnKey } from '@/lib/keyboardMap'
+import { useLayoutMap } from '@/lib/useLayoutMap'
+import MacroKeyboard from '@/components/thread/MacroKeyboard'
 import type { PadLayout } from '@/lib/padLayout'
 import PadLayoutEditor, { padLayoutProblems } from './PadLayoutEditor'
 
@@ -20,6 +24,58 @@ type Props = {
   draftSeed?: { token: number; name: string; handle?: string; description: string; entries: MacroEntryDraft[] } | null
   onCreated?: () => void
   onSaved?: () => void
+}
+
+const LISTEN_MS = 4000
+
+const PRESSED_ACTIONS: Record<string, MacroActionType> = {
+  Backspace: 'BACKSPACE', Delete: 'DELETE', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', ArrowUp: 'UP', ArrowDown: 'DOWN', Home: 'HOME', End: 'END',
+}
+
+const CTRL_ACTIONS: Record<string, MacroActionType> = { a: 'SELECT_ALL', c: 'COPY', v: 'PASTE', backspace: 'CTRL_BACKSPACE' }
+
+function entryFromPress(e: globalThis.KeyboardEvent): Omit<MacroEntryDraft, 'triggerKey'> | null {
+  if (e.ctrlKey || e.metaKey) {
+    const action = CTRL_ACTIONS[e.key.toLowerCase()]
+    return action ? { macroType: 'ACTION', payloadJson: { action } } : null
+  }
+  if (e.key === 'Enter') return { macroType: 'SUBMIT', payloadJson: {} }
+  const action = PRESSED_ACTIONS[e.key]
+  if (action) return { macroType: 'ACTION', payloadJson: { action } }
+  if (Array.from(e.key).length === 1) return { macroType: 'CHAR_INSERT', payloadJson: { char: e.key } }
+  return null
+}
+
+function SubmitButton({ problem, busy, tried, onTry, onSubmit, children }: {
+  problem: string
+  busy: boolean
+  tried: boolean
+  onTry: () => void
+  onSubmit: () => void
+  children: React.ReactNode
+}) {
+  const ready = !problem
+  return (
+    <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <button
+        type="button"
+        disabled={busy}
+        aria-disabled={!ready}
+        title={problem || undefined}
+        onClick={() => (ready ? onSubmit() : onTry())}
+        style={{
+          width: '100%', borderRadius: 8, fontSize: '0.95rem', fontWeight: 700, padding: 14, border: 0,
+          background: ready ? 'var(--thread-accent)' : 'color-mix(in srgb, var(--thread-accent) 28%, var(--muted))',
+          color: ready ? '#fff' : 'color-mix(in srgb, var(--thread-accent) 70%, var(--muted-foreground))',
+          cursor: busy ? 'progress' : ready ? 'pointer' : 'not-allowed',
+          opacity: busy ? 0.7 : 1,
+        }}
+      >
+        {children}
+      </button>
+      {tried && problem && <div role="alert" style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>{problem}</div>}
+    </div>
+  )
 }
 
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
@@ -56,6 +112,7 @@ export default function MacroPresetManager({ forcedMode, initialSelectedPresetId
   const [loadingVersion, setLoadingVersion] = useState(false)
   const [saving, setSaving] = useState(false)
   const [showValidation, setShowValidation] = useState(false)
+  const [triedSubmit, setTriedSubmit] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
@@ -69,6 +126,41 @@ export default function MacroPresetManager({ forcedMode, initialSelectedPresetId
 
   const selectedPreset = ownedPresets.find(p => p.id === selectedPresetId) ?? null
   const validation = useMemo(() => validateEntries(entries), [entries])
+  const keyLayout = useLayoutMap()
+  const previewPlan = useMemo(
+    () => planKeyboard(entries.filter(e => e.triggerKey).map((e, i) => ({ ...e, id: i })), keyLayout, true),
+    [entries, keyLayout],
+  )
+  const [listening, setListening] = useState<{ code: string; trigger: string; existing: string | null } | null>(null)
+
+  useEffect(() => {
+    if (!listening) return
+    const timer = setTimeout(() => setListening(null), LISTEN_MS)
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key) || e.isComposing) return
+      e.preventDefault()
+      e.stopPropagation()
+      setListening(null)
+      if (e.key === 'Escape') return
+      const made = entryFromPress(e)
+      if (!made) return
+      setEntries(prev => {
+        const own = prev.findIndex(x => normalizeMacroTriggerKey(x.triggerKey) === listening.trigger)
+        const shared = listening.existing ? prev.findIndex(x => normalizeMacroTriggerKey(x.triggerKey) === normalizeMacroTriggerKey(listening.existing!)) : -1
+        const sharedDigit = shared >= 0 && /^[0-9]$/.test(normalizeMacroTriggerKey(prev[shared].triggerKey))
+        const at = own >= 0 ? own : sharedDigit && listening.code.startsWith('Numpad') ? -1 : shared
+        const next = { ...made, triggerKey: at >= 0 && !sharedDigit ? prev[at].triggerKey : listening.trigger } as MacroEntryDraft
+        return at >= 0 ? prev.map((x, i) => i === at ? next : x) : [...prev, next]
+      })
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => { clearTimeout(timer); window.removeEventListener('keydown', onKey, true) }
+  }, [listening])
+
+  const listenOn = (k: DrawnKey) => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    setListening(cur => cur?.code === k.code ? null : { code: k.code, trigger: triggerOfKey(k), existing: k.trigger })
+  }
   const layoutProblems = useMemo(() => padLayoutProblems(keyboardLayout, entries), [keyboardLayout, entries])
   const seqRef = useRef(0)
 
@@ -246,7 +338,7 @@ export default function MacroPresetManager({ forcedMode, initialSelectedPresetId
     if (rawKey === 'Unidentified' || rawKey === 'Process' || event.nativeEvent.isComposing) return
     event.preventDefault(); event.stopPropagation()
     const keyLower = rawKey.toLowerCase()
-    const preferCode = ['shift', 'control', 'alt', 'meta'].includes(keyLower) || rawCode.toLowerCase().startsWith('numpad')
+    const preferCode = ['shift', 'control', 'alt', 'meta'].includes(keyLower) || /^(numpad|digit)/i.test(rawCode)
     const normalized = normalizeMacroTriggerKey(preferCode ? rawCode : rawKey)
     if (!normalized) return
     updateEntry(i, { ...entry, triggerKey: normalized.slice(0, 64) })
@@ -260,14 +352,14 @@ export default function MacroPresetManager({ forcedMode, initialSelectedPresetId
     if (normalized) updateEntry(i, { ...entry, triggerKey: normalized.slice(0, 64) })
   }
 
-  const createDisabled = saving ? 'Saving…'
-    : newName.trim().length < 3 ? 'Name must be at least 3 characters.'
-    : !HANDLE_REGEX.test(newHandle.trim().toLowerCase()) ? 'Handle must be 3-64 chars, lowercase letters/numbers/_/-.'
-    : showValidation ? (validation.globalErrors[0] || Object.values(validation.rowErrors)[0]?.[0] || '') : ''
+  const contentProblem = entries.length < 1 && !keyboardLayout ? 'Add a mapping or a custom keyboard.'
+    : validation.globalErrors[0] || Object.values(validation.rowErrors)[0]?.[0] || layoutProblems[0] || ''
 
-  const saveDisabled = (saving || loadingVersion) ? 'Saving…'
-    : !selectedPresetId ? 'Select a preset first.'
-    : showValidation ? (validation.globalErrors[0] || Object.values(validation.rowErrors)[0]?.[0] || '') : ''
+  const createProblem = newName.trim().length < 3 ? 'Name must be at least 3 characters.'
+    : !HANDLE_REGEX.test(newHandle.trim().toLowerCase()) ? 'Handle must be 3-64 chars, lowercase letters/numbers/_/-.'
+    : contentProblem
+
+  const saveProblem = !selectedPresetId ? 'Select a preset first.' : contentProblem
 
   const saveDetailsDisabled = saving ? 'Saving…'
     : !selectedPresetId ? 'Select a preset first.'
@@ -366,6 +458,10 @@ export default function MacroPresetManager({ forcedMode, initialSelectedPresetId
             </div>
           )}
 
+          <div style={{ marginBottom: 12 }}>
+            <MacroKeyboard plan={previewPlan} label="Key map preview" onKeyClick={listenOn} listening={listening?.code ?? null} />
+          </div>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {entries.length === 0 && (
               <div style={{ border: '1px dashed rgb(var(--ink-rgb) / 0.2)', borderRadius: 8, padding: 24, textAlign: 'center' }}>
@@ -428,11 +524,12 @@ export default function MacroPresetManager({ forcedMode, initialSelectedPresetId
                   onClick={() => removeEntry(i)}
                   style={{
                     background: 'rgba(244,67,54,0.12)', border: '1px solid rgba(244,67,54,0.3)', borderRadius: narrow ? 8 : 6,
-                    color: 'var(--danger)', cursor: 'pointer', fontSize: narrow ? 16 : '0.7rem', flexShrink: 0, touchAction: 'manipulation',
-                    ...(narrow ? { padding: 0, aspectRatio: '1', display: 'flex', alignItems: 'center', justifyContent: 'center' } : { padding: '3px 7px' }),
+                    color: 'var(--danger)', cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation',
+                    padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    ...(narrow ? { aspectRatio: '1' } : { width: 28, height: 28, alignSelf: 'flex-end', marginBottom: 4 }),
                   }}
                 >
-                  ✕
+                  <X size={narrow ? 16 : 14} strokeWidth={2.5} aria-hidden="true" />
                 </button>
               )
 
@@ -546,23 +643,15 @@ export default function MacroPresetManager({ forcedMode, initialSelectedPresetId
           <PadLayoutEditor value={keyboardLayout} onChange={setKeyboardLayout} entries={entries} />
 
           {mode === 'edit' && (
-            <button
-              onClick={onSaveVersion}
-              disabled={Boolean(saveDisabled)}
-              title={saveDisabled || undefined}
-              style={{ marginTop: 12, width: '100%', background: saveDisabled ? 'rgb(var(--ink-rgb) / 0.06)' : 'rgba(76,175,80,0.2)', border: `1px solid ${saveDisabled ? 'rgb(var(--ink-rgb) / 0.1)' : 'rgba(76,175,80,0.4)'}`, borderRadius: 8, color: saveDisabled ? 'var(--ink-3)' : 'var(--success)', cursor: saveDisabled ? 'not-allowed' : 'pointer', fontSize: '0.95rem', fontWeight: 700, padding: 14 }}>
+            <SubmitButton problem={saveProblem} busy={saving || loadingVersion} tried={triedSubmit} onTry={() => { setTriedSubmit(true); setShowValidation(true) }} onSubmit={onSaveVersion}>
               {saving ? 'Saving…' : 'Save New Version'}
-            </button>
+            </SubmitButton>
           )}
 
           {mode === 'create' && (
-            <button
-              onClick={onCreatePreset}
-              disabled={Boolean(createDisabled)}
-              title={createDisabled || undefined}
-              style={{ marginTop: 12, width: '100%', background: createDisabled ? 'rgb(var(--ink-rgb) / 0.06)' : 'rgba(76,175,80,0.2)', border: `1px solid ${createDisabled ? 'rgb(var(--ink-rgb) / 0.1)' : 'rgba(76,175,80,0.4)'}`, borderRadius: 8, color: createDisabled ? 'var(--ink-3)' : 'var(--success)', cursor: createDisabled ? 'not-allowed' : 'pointer', fontSize: '0.95rem', fontWeight: 700, padding: 14 }}>
+            <SubmitButton problem={createProblem} busy={saving} tried={triedSubmit} onTry={() => { setTriedSubmit(true); setShowValidation(true) }} onSubmit={onCreatePreset}>
               {saving ? 'Creating…' : 'Create Preset'}
-            </button>
+            </SubmitButton>
           )}
         </>
       )}

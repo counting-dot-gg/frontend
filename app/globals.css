@@ -583,7 +583,13 @@ img {
 @keyframes cgg-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
 .cgg-fade { animation: cgg-fade 260ms ease-out both; }
 .cgg-skeleton > div { animation: cgg-pulse 1.4s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .cgg-fade, .cgg-skeleton > div { animation: none; } }
+@keyframes cgg-listen { 0%, 100% { box-shadow: 0 0 0 2px var(--primary); } 50% { box-shadow: 0 0 0 4px color-mix(in oklch, var(--primary) 35%, transparent); } }
+.cgg-listen { animation: cgg-listen 0.9s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .cgg-fade, .cgg-skeleton > div, .cgg-listen { animation: none; } }
 .cgg-delta { opacity: 0; transition: opacity 120ms; }
 .cgg-delta-row:hover { mask-image: none !important; }
 .cgg-delta-row:hover .cgg-delta { opacity: 1; }
+
+.cgg-bare-number { appearance: textfield; -moz-appearance: textfield; }
+.cgg-bare-number::-webkit-inner-spin-button,
+.cgg-bare-number::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

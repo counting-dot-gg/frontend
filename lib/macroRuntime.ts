@@ -15,6 +15,8 @@ export type ActiveMacroRuntime = {
   keyboardLayout?: PadLayout | null
 }
 
+const PRINTABLE_ASCII = /^[!-~]$/
+
 export function getMacroTriggerCandidates(key: string, code?: string): string[] {
   const candidates: string[] = []
   const add = (value: string) => {
@@ -22,18 +24,30 @@ export function getMacroTriggerCandidates(key: string, code?: string): string[] 
     if (normalized && !candidates.includes(normalized)) candidates.push(normalized)
   }
 
-  if (code) add(code)
-  if (key) add(key)
-
   const normalizedCode = normalizeMacroTriggerKey(code || '')
-  const keyCodeMatch = normalizedCode.match(/^key([a-z])$/)
-  if (keyCodeMatch?.[1]) add(keyCodeMatch[1])
-  const digitCodeMatch = normalizedCode.match(/^digit([0-9])$/)
-  if (digitCodeMatch?.[1]) add(digitCodeMatch[1])
-  const numpadCodeMatch = normalizedCode.match(/^numpad([0-9])$/)
-  if (numpadCodeMatch?.[1]) add(numpadCodeMatch[1])
+  if (/^(digit|numpad)/.test(normalizedCode)) add(normalizedCode)
+  if (key) add(key)
+  if (code) add(code)
+
+  const digit = normalizedCode.match(/^(?:digit|numpad)([0-9])$/)?.[1]
+  if (digit) add(digit)
+  const letter = normalizedCode.match(/^key([a-z])$/)?.[1]
+  if (letter && !PRINTABLE_ASCII.test(key)) add(letter)
 
   return candidates
+}
+
+function findByCandidates(entries: MacroEntry[], key: string, code: string | undefined): MacroEntry | undefined {
+  const byTrigger = new Map<string, MacroEntry>()
+  for (const e of entries) {
+    const trigger = normalizeMacroTriggerKey(e.triggerKey)
+    if (!byTrigger.has(trigger)) byTrigger.set(trigger, e)
+  }
+  for (const candidate of getMacroTriggerCandidates(key, code)) {
+    const found = byTrigger.get(candidate)
+    if (found) return found
+  }
+  return undefined
 }
 
 export function findActiveMacroEntry(
@@ -42,8 +56,7 @@ export function findActiveMacroEntry(
   code: string | undefined,
 ): MacroEntry | undefined {
   if (!runtime || !runtime.enabled || !runtime.entries?.length) return undefined
-  const candidates = getMacroTriggerCandidates(key, code)
-  return runtime.entries.find(e => candidates.includes(normalizeMacroTriggerKey(e.triggerKey)))
+  return findByCandidates(runtime.entries, key, code)
 }
 
 export function findToggleMacroEntry(
@@ -52,10 +65,7 @@ export function findToggleMacroEntry(
   code: string | undefined,
 ): MacroEntry | undefined {
   if (!runtime?.entries?.length) return undefined
-  const candidates = getMacroTriggerCandidates(key, code)
-  return runtime.entries.find(
-    e => e.macroType === 'TOGGLE' && candidates.includes(normalizeMacroTriggerKey(e.triggerKey)),
-  )
+  return findByCandidates(runtime.entries.filter(e => e.macroType === 'TOGGLE'), key, code)
 }
 
 export function buildMacroSubmitMetadata(runtime: ActiveMacroRuntime | null | undefined) {

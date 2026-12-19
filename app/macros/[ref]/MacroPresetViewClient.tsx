@@ -2,7 +2,13 @@
 
 import Link from 'next/link'
 import { avatarUrl } from '@/lib/counterUtils'
-import { triggerLabel } from '@/lib/macroUtils'
+import { useMemo } from 'react'
+import type { MacroEntry as RuntimeEntry } from '@/lib/macroUtils'
+import { planKeyboard } from '@/lib/keyboardMap'
+import { useLayoutMap } from '@/lib/useLayoutMap'
+import MacroKeyboard from '@/components/thread/MacroKeyboard'
+import MetaRow from '@/components/MetaRow'
+import MacroEntryTable from '@/components/MacroEntryTable'
 
 interface OwnerCounter {
   uuid: string
@@ -54,18 +60,6 @@ function fmtDate(iso: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? '-' : d.toISOString().slice(0, 10)
 }
 
-function describePayload(macroType: string, payload: Record<string, any> | null): string {
-  if (!payload) return macroType
-  const { action, repeat, text, value } = payload
-  const parts: string[] = []
-  if (typeof action === 'string') parts.push(action)
-  if (typeof text === 'string') parts.push(JSON.stringify(text))
-  if (typeof value === 'string' || typeof value === 'number') parts.push(String(value))
-  if (parts.length === 0) return JSON.stringify(payload)
-  if (typeof repeat === 'number' && repeat > 1) parts.push(`×${repeat}`)
-  return parts.join(' ')
-}
-
 export default function MacroPresetViewClient({ preset, versions, selectedVersion, threadUsage }: {
   preset: MacroPreset
   versions: MacroPresetVersion[]
@@ -75,6 +69,12 @@ export default function MacroPresetViewClient({ preset, versions, selectedVersio
   const owner = preset.ownerCounter
   const entries = selectedVersion?.entries ?? []
   const isLatest = selectedVersion?.versionNumber === versions[0]?.versionNumber
+  const layout = useLayoutMap()
+  const versionEntries = selectedVersion?.entries
+  const plan = useMemo(
+    () => (versionEntries?.length ? planKeyboard(versionEntries as RuntimeEntry[], layout) : null),
+    [versionEntries, layout],
+  )
 
   return (
     <main className="min-h-screen bg-background">
@@ -112,7 +112,7 @@ export default function MacroPresetViewClient({ preset, versions, selectedVersio
             >
               {owner.name || owner.username}
             </Link>
-            <span className="text-xs text-muted-foreground">· updated {fmtDate(preset.updatedAt)}</span>
+            <span className="text-xs text-muted-foreground">updated {fmtDate(preset.updatedAt)}</span>
           </div>
         )}
 
@@ -140,9 +140,12 @@ export default function MacroPresetViewClient({ preset, versions, selectedVersio
             </div>
             {selectedVersion && (
               <p className="mt-2 text-xs text-muted-foreground">
-                v{selectedVersion.versionNumber} · {fmtDate(selectedVersion.createdAt)}
-                {isLatest ? ' · latest' : ''}
-                {selectedVersion.changeNote ? ` · ${selectedVersion.changeNote}` : ''}
+                <MetaRow items={[
+                  `v${selectedVersion.versionNumber}`,
+                  fmtDate(selectedVersion.createdAt),
+                  isLatest && 'latest',
+                  selectedVersion.changeNote,
+                ]} />
               </p>
             )}
           </>
@@ -156,30 +159,14 @@ export default function MacroPresetViewClient({ preset, versions, selectedVersio
             This version has no macro entries.
           </p>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                  <th className="px-3 py-2 font-semibold">Key</th>
-                  <th className="px-3 py-2 font-semibold">Type</th>
-                  <th className="px-3 py-2 font-semibold">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map(e => (
-                  <tr key={e.id} className="border-b border-border/60 last:border-b-0">
-                    <td className="px-3 py-2">
-                      <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-xs">
-                        {e.triggerKey === ' ' ? 'Space' : triggerLabel(e.triggerKey)}
-                      </kbd>
-                    </td>
-                    <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{e.macroType}</td>
-                    <td className="px-3 py-2 font-mono text-xs">{describePayload(e.macroType, e.payloadJson)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+          {plan && (
+            <div className="mb-4">
+              <MacroKeyboard plan={plan} label={`${preset.name} key map`} />
+            </div>
+          )}
+          <MacroEntryTable entries={entries} />
+          </>
         )}
 
         {threadUsage.length > 0 && (
@@ -201,7 +188,7 @@ export default function MacroPresetViewClient({ preset, versions, selectedVersio
                   </Link>
                   <span className="text-xs text-muted-foreground tabular-nums">
                     {t.appliesCount} {t.appliesCount === 1 ? 'apply' : 'applies'}
-                    {t.lastAppliedAt ? ` · last ${fmtDate(t.lastAppliedAt)}` : ''}
+                    {t.lastAppliedAt ? `, last ${fmtDate(t.lastAppliedAt)}` : ''}
                   </span>
                 </li>
               ))}
