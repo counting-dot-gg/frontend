@@ -52,6 +52,7 @@ interface Outgoing {
   sentAt?: number
   retry?: boolean
   decided?: boolean
+  cutOff?: boolean
 }
 
 interface MacroIds {
@@ -77,6 +78,7 @@ const RESEND_GRACE_MS = 1_500
 const FLUSH_AT_ONCE = 5
 const FLUSH_GAP_MS = 60
 const RESEND_UNKNOWN_MS = 10_000
+const CUT_OFF_ANSWER_MS = 5_000
 const REMEMBERED_POSTS = 2_000
 const SHARE_EVERY_MS = 5 * 60_000
 const RETIRE_WITHIN_MS = 3_000
@@ -129,6 +131,8 @@ export function attachSocket(socket: Socket): void {
   socket.on('thread_owner', (o: ThreadOwner) => {
     if (typeof o?.thread_name === 'string') setOwner(o)
   })
+  socket.on('disconnect', cutOffUnconfirmed)
+  socket.on('connect', () => askAboutCutOff(socket))
   const internal = socket as unknown as Internal
   const original = internal.emitEvent.bind(socket)
   internal.emitEvent = (args: unknown[]) => {
@@ -170,6 +174,45 @@ function markDecided(hash: string): void {
   releaseIfClear(outgoing.payload.thread_name)
 }
 
+function cutOffIn(thread: string): Outgoing[] {
+  return [...pending.values()]
+    .filter(o => o.payload.thread_name === thread && o.cutOff)
+    .sort((a, b) => a.order - b.order)
+}
+
+function cutOffUnconfirmed(): void {
+  for (const o of pending.values()) {
+    if (o.via !== null || o.decided) continue
+    o.cutOff = true
+    holding.add(o.payload.thread_name)
+  }
+}
+
+function askAboutCutOff(socket: Socket): void {
+  const threads = new Set([...pending.values()].filter(o => o.cutOff).map(o => o.payload.thread_name))
+  for (const thread of threads) {
+    const posts = cutOffIn(thread).map(o => ({ h: o.payload.post_hash, text: o.payload.text }))
+    socket.emit('post_status', { thread_name: thread, posts })
+    setTimeout(() => {
+      if (!socket.connected) return
+      resendCutOff(thread)
+      releaseIfClear(thread)
+    }, CUT_OFF_ANSWER_MS)
+  }
+}
+
+function resendCutOff(thread: string): void {
+  const lost = cutOffIn(thread)
+  if (lost.length === 0) return
+  for (const o of onlyTheTail(thread, lost)) {
+    pending.delete(o.payload.post_hash)
+    o.cutOff = false
+    o.retry = true
+    hold(thread, o)
+  }
+  holding.add(thread)
+}
+
 function unanswered(thread: string): boolean {
   for (const o of pending.values()) {
     if (o.payload.thread_name === thread && !o.decided) return true
@@ -179,6 +222,7 @@ function unanswered(thread: string): boolean {
 
 function releaseIfClear(thread: string): void {
   if (!holding.has(thread) || draining.has(thread) || owners.get(thread)?.moving || switchingRoute(thread)) return
+  if (cutOffIn(thread).length > 0) return
   resending.delete(thread)
   drain(thread)
 }
@@ -702,6 +746,7 @@ export function reconcile(thread: string, known: string[], connectedAt: number):
     noteSequenced(pending.get(h))
     pending.delete(h)
   }
+  resendCutOff(thread)
   releaseIfClear(thread)
   const now = Date.now()
   if (now - connectedAt < RESEND_UNKNOWN_MS) return
@@ -768,7 +813,7 @@ function drain(thread: string): void {
       notify()
       return
     }
-    if (switchingRoute(thread)) {
+    if (switchingRoute(thread) || cutOffIn(thread).length > 0) {
       draining.delete(thread)
       notify()
       return
