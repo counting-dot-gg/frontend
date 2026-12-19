@@ -136,7 +136,7 @@
   },
   "app/macros/[ref]/MacroPresetViewClient.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "app/mentions/page.tsx": {
@@ -383,11 +383,6 @@
   },
   "components/thread/LatencyChartHost.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "components/thread/MacrosPanel.tsx": {
-    "@next/next/no-html-link-for-pages": {
       "count": 2
     }
   },
